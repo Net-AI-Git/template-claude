@@ -1,6 +1,6 @@
 ---
 paths:
-  - "*/src/*.py"
+  - "**/src/*.py"
 ---
 
 # src/ — Package Root Standards
@@ -10,7 +10,7 @@ Root of the application package. Holds cross-cutting modules (config, constants,
 
 ## Coding Rules (specific to this directory)
 - `config.py` holds runtime configuration only — env loading and settings objects.
-- `conts.py` is where the constants placed by [`02-code-layout.md`](02-code-layout.md) Section 3 land. Anything used in ≥2 files moves here; inline duplication is a smell.
+- `conts.py` is where every constant placed by [`03-code-layout.md`](03-code-layout.md) Section 3 lands.
 - `dependencies.py` is the **only** place FastAPI `Depends` factories live.
 - Flat layout — do not create new feature-named subdirectories at this level.
 

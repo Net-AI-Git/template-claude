@@ -1,18 +1,27 @@
 {
-  "outputStyle": "AI-Engineer",
   "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:opentelemetry.io)",
+      "WebFetch(domain:www.anthropic.com)",
+      "WebFetch(domain:docs.opensearch.org)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "mcp__claude-vscode__getDiagnostics",
+      "Bash(uv sync)",
+      "Bash(uv sync *)",
+      "Bash(uv run *)"
+    ],
     "ask": [
-      "Edit(**/docs/SDD/**)",
-      "Edit(**/docs/spec/**)",
-      "Edit(**/src/repositories/splunk_repository.py)",
+      "Edit(**/src/repositories/observability_repository.py)",
+      "Edit(**/src/repositories/tracing_repository.py)",
       "Edit(**/Dockerfile*)",
       "Edit(**/docker-compose.yaml)",
       "Edit(**/docker-compose.yml)",
       "Edit(**/.dockerignore)",
-      "Edit(**/requirements.txt)",
       "Edit(**/pyproject.toml)",
-      "Edit(**/poetry.lock)",
-
+      "Edit(**/uv.lock)",
+      "Bash(uv add *)",
+      "Bash(uv remove *)",
       "Bash(rm *)",
       "Bash(rmdir *)",
       "Bash(del *)",
@@ -23,7 +32,6 @@
       "Bash(git restore *)",
       "Bash(git commit *)",
       "Bash(git push *)",
-
       "PowerShell(Remove-Item *)",
       "PowerShell(git reset --hard *)",
       "PowerShell(git clean *)",
@@ -32,31 +40,59 @@
       "PowerShell(git restore *)",
       "PowerShell(git commit *)",
       "PowerShell(git push *)"
+    ],
+    "deny": [
+      "Bash(pip install *)",
+      "Bash(pip3 install *)",
+      "Bash(python -m pip install *)",
+      "Bash(python3 -m pip install *)",
+      "Edit(**/templates/deployment.yaml)",
+      "Edit(**/templates/ingress.yaml)",
+      "Edit(**/templates/service.yaml)"
     ]
   },
   "hooks": {
-    "PostToolUse": [
+    "SessionStart": [
       {
-        "matcher": "Bash",
+        "matcher": "compact|clear",
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/splunk_error_audit.py\"",
-            "timeout": 3600,
-            "statusMessage": "Pulling this run's Splunk errors"
+            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" reset-rules",
+            "timeout": 10
           }
         ]
       }
     ],
-    "PostToolUseFailure": [
+    "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Read",
         "hooks": [
           {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/splunk_error_audit.py\"",
-            "timeout": 3600,
-            "statusMessage": "Pulling this run's Splunk errors"
+            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" track-read",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" require-rules",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" baseline",
+            "timeout": 30
           }
         ]
       }
@@ -65,24 +101,14 @@
       {
         "hooks": [
           {
-            "type": "prompt",
-            "timeout": 3600,
-            "prompt": "$ARGUMENTS\n\nInspect last_assistant_message only. Return ok:false if it contains ANY request for the user to decide, clarify, confirm, choose between options, or approve something, that was not asked through the AskUserQuestion tool. Offers phrased as statements ('say the word and I'll do X', 'let me know which you prefer') count as requests. Pure status reports, findings, and completed work do not.\n\nWhen returning ok:false, the reason must instruct Claude to re-ask through AskUserQuestion: one atomic question per decision, 2-4 options each, the recommended option first with '(Recommended)' at the end of its label, no 'Other' option. Otherwise return ok:true."
-          },
-          {
             "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\"",
+            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" review",
             "timeout": 3600,
-            "statusMessage": "Checking the change against .claude/rules/"
-          },
-          {
-            "type": "command",
-            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/business_logic_guard.py\"",
-            "timeout": 3600,
-            "statusMessage": "Running the business-logic guard suites"
+            "statusMessage": "Rule reviewers checking the change against .claude/rules/"
           }
         ]
       }
     ]
-  }
+  },
+  "outputStyle": "AI-Engineer"
 }

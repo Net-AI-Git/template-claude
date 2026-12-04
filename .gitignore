@@ -8,5 +8,3 @@ settings.local.json
 __pycache__/
 *.pyc
 
-# Machine-local state of the business-logic guard hook
-.business-logic-asked

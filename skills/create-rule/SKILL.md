@@ -41,7 +41,7 @@ Use this structure, matching the neighbouring rule files:
 ```
 ---
 paths:
-  - "<name-free glob, anchored one level below the project root>"
+  - "<name-free glob — `**/src/…` for a service-root layer, `*/<dir>/…` for a shared-root directory>"
 ---
 
 # <Directory or phase name> — <Layer / Phase> Standards

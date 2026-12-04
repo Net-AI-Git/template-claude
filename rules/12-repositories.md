@@ -1,57 +1,54 @@
 ---
 paths:
-  - "*/src/repositories/**/*"
+  - "**/src/repositories/**/*"
 ---
 
 # repositories/ — Layer Standards
 
-> Which file an artifact goes in, where SQL lives and how `task_data` / `flow_id` travel are
-> [`02-code-layout.md`](02-code-layout.md) Sections 1, 3 and 4. The `try/except` shape and every Splunk
-> event are [`04-error-and-logging.md`](04-error-and-logging.md). This file carries only what is true of
+> Which file an artifact goes in, where SQL lives and how `state` travels are
+> [`03-code-layout.md`](03-code-layout.md) Sections 1, 3 and 4. The `try/except` shape and every observability
+> event are [`05-error-and-logging.md`](05-error-and-logging.md). This file carries only what is true of
 > the repository layer and of nowhere else.
 
 ## Purpose
-All external-system access. Three categories live here and are **never mixed** in one file: the shared
-Oracle repository, the shared CRM repository, and one GPT repository per feature. A shared repository is
-added when the first feature needs it. Optional vendor-client stubs ship as reusable examples —
-`pinecone_repository.py`, `doci_repository.py`, `embeddings_repository.py` — delete any your service
-does not use.
+All external-system access. Two categories live here and are **never mixed** in one file: the shared
+DB repository and the shared LLM repository. A shared repository is
+added when the first feature needs it.
 
-If a feature needs Oracle + CRM + GPT, the **service** coordinates between them — never the repositories
+If a feature needs DB + LLM, the **service** coordinates between them — never the repositories
 themselves.
 
 ---
 
-## SECTION A — Oracle (`oracle_repository.py`)
-- Single class `OracleRepository`, engine as a class-level attribute. All methods `@staticmethod`.
+## SECTION A — DB (`db_repository.py`)
+- Single class `DbRepository`, engine as a class-level attribute. All methods `@staticmethod`.
 - Methods grouped by feature, new features appended at the bottom. Each method handles its own connection and commit.
-- Imports: `os`, `dotenv`, `sqlalchemy` (`create_engine`, `text`, `Engine`), `SplunkRepository`.
+- Imports: `os`, `dotenv`, `sqlalchemy` (`create_engine`, `text`, `Engine`), `ObservabilityRepository`.
 
-## SECTION B — GPT (`gpt_<feature_name>_repository.py`)
-- Class name `Gpt<FeatureName>Repository`. `AzureOpenAI` client as a class-level attribute — no factory, no dataclass, no `lru_cache`. All methods `@staticmethod`.
-- The file opens with the header comment allowed by [`03-code-quality.md`](03-code-quality.md) Section 5. It carries the `task_data` keys the methods read and an example of the parsed output, including its empty form.
-- Prompt text, model parameters and response handling are Section E.
-- Imports: `os`, `httpx`, `AzureOpenAI`, `dotenv`, `SplunkRepository`, and the `<ResponseModel>` from `schemas/gpt_responses.py`.
+## SECTION B — LLM (`llm_repository.py`)
+- One per service, shared by every feature. Class name `LlmRepository`. The LLM client as a class-level attribute — no factory, no dataclass, no `lru_cache`. All methods `@staticmethod`.
+- `chat_model` is a class-level LangChain chat model built with the same provider, model, `temperature` and `seed` as D.1. `run_agent` builds `create_agent` with it; nothing else builds a chat model.
+- Two generic call paths, nothing else: `run_prompt(feature_name, user_content, response_model, state)` for a single model call, and `run_agent(feature_name, user_content, tools, max_tool_calls, response_model, state)` for an agent step where the model picks its own tools — it builds `create_agent` with `chat_model`, `ToolCallLimitMiddleware(run_limit=max_tool_calls, exit_behavior="error")` and the middleware that writes `agent.step` on every model and tool call and passes each tool result's status to `record_tool_status`, and runs it with `config={"run_name": feature_name}`. Reaching the limit fails the call. Each loads `prompts/<feature_name>.yaml`, uses the fixed parameters (D.1) and returns the parsed `<ResponseModel>`. A feature adds a prompt file and a response model — never a method or a repository.
+- Model parameters, message structure and response parsing are Section D. Canonical shape: [`reference/llm_repository.py`](reference/llm_repository.py).
+- Imports: `os`, `httpx`, `yaml`, the LLM client, `langchain.agents` (`create_agent`) and `langchain.agents.middleware`, `dotenv`, `ObservabilityRepository`.
 
-## SECTION C — CRM (`crm_repository.py`)
-- Single class `CrmRepository`, session and certificate as a class-level mechanism.
-- Shared infra at the top of the file: `get_session`, `reset_session`, `resolve_cert_path`, `send_to_crm`.
-- `@classmethod` for session-state methods; `@staticmethod` for stateless ones.
-- Whether a feature gets its own method or the service calls `send_to_crm` inline is decided by the trivial-wrapper threshold in [`03-code-quality.md`](03-code-quality.md) Section 5.
-- Imports: `os`, `ssl`, `tempfile`, `time`, `requests`, `urllib3`, `cryptography`, `dotenv`, `SplunkRepository`.
-
-## SECTION D — General (every repository)
+## SECTION C — General (every repository)
 - **Duplication across repositories is correct.** Each owns its own client, engine or session, and the logic lives directly in its methods. Never factor a shared caller, base class or dataclass out of two repositories — simplicity beats DRY at this layer.
+- HTTP calls use `httpx` — `httpx.AsyncClient` in async code. Never `requests` in async code: it blocks every request the service is serving until it returns.
 
 ---
 
-## SECTION E — Prompt Standards (apply when writing/modifying a GPT prompt)
+---
 
-### E.1 — Placement
-- The prompt text is written inline in the method, directly in the `messages` list. No external prompt files, no YAML / JSON / Jinja2 / `string.Template`, no `prompts/` directory lookup, no `PromptManager`.
-- Model parameters (`seed`, `top_p`, `temperature`) and the deployment name via `os.getenv()` go inline in the call — no `MODEL_PARAMS` constants.
+## SECTION D — The LLM Call (`LlmRepository.run_prompt`, `LlmRepository.run_agent`)
 
-### E.2 — Message Structure
+### D.1 — Loading and Parameters
+- Both load `prompts/<feature_name>.yaml` with `yaml.safe_load`. `run_prompt` passes `system_prompt` into the `messages` list; `run_agent` passes it as `create_agent(..., system_prompt=...)`.
+- Model parameters (`seed`, `top_p`, `temperature`) and the model name via `os.getenv()` go inline in the call — no `MODEL_PARAMS` constants.
+- Every call sets `temperature=0.3` unless the user states another value, and the same fixed `seed=42` on every call.
+- Every call goes to the one provider and model the service is configured with — no fallback or routing to another provider or model.
+
+### D.2 — Message Structure
 - Use the exact list-of-objects format:
   ```python
   messages=[
@@ -62,58 +59,42 @@ themselves.
 - Never use the shorthand `"content": "string"` form.
 - Multiple inputs → multiple `content` objects inside **one** user message, not multiple user messages.
 
-### E.3 — System Prompt Text Format
-- Wrap the entire prompt in `[INSTRUCTIONS]...[/INSTRUCTIONS]`.
-- Section headers MUST appear in this exact order, exact casing, exact wording:
-  1. `[DEFINITIONS]...[/DEFINITIONS]` — domain terms (see E.6).
-  2. `ROLE:` — one sentence.
-  3. `TASK:` — what to do.
-  4. `RULES:` — numbered or bulleted strict rules.
-  5. `CONFIDENCE SCORE (integer 1–5):` — scale definition (see E.7).
-  6. `RESPONSE FORMAT:` — exact output spec.
-  7. `[EXAMPLE 01]...[/EXAMPLE_01]` — concrete input/output (see E.4).
-- Do NOT use variations like `STRICT RULES:`, `CRITICAL RULE:`, `ANSWER FORMAT:`, `RESPONSE:`.
-- The system message is a **regular string** (`"""..."""`) — never an f-string. Only the user message uses an f-string for variable injection.
-- The prompt's own indentation inside the triple-quoted string is part of the text the model reads. Never reflow, dedent or re-wrap it to satisfy a code-formatting rule.
+### D.3 — Response Parsing
+- Both request structured output with `<ResponseModel>` as the response format (`response_format=` for `run_agent`) and return the parsed `<ResponseModel>` the client gives back. Never `json.loads` of raw response text.
+- Plain-text responses: return the message text from the same call, as-is, no parsing.
 
-### E.4 — Examples
-- Use `[EXAMPLE 01]...[/EXAMPLE_01]` (two-digit numbered).
-- Include at least one empty / edge-case example (e.g. `Answer: []`).
-- Use realistic Hebrew data that mirrors production. Include the `"score"` field at varying confidence levels (including < 4).
-- Examples MUST use real production data. Before inserting examples, **ask the user** where real examples can be found (test files, DB exports, Ground Truth files). Never invent example transcripts, intents, or outputs.
+---
 
-### E.5 — Reference Implementation
-- Canonical example: [`reference/gpt_feature_name_repository.py`](reference/gpt_feature_name_repository.py:1).
+## SECTION E — Observability (`observability_repository.py`, `tracing_repository.py`, `logging_repository.py`)
+- Canonical implementation: [`reference/observability_repository.py`](reference/observability_repository.py) · [`reference/tracing_repository.py`](reference/tracing_repository.py) · [`reference/logging_repository.py`](reference/logging_repository.py), with [`reference/observability_conts.py`](reference/observability_conts.py) and [`reference/observability_config.py`](reference/observability_config.py) merged into the service's `conts.py` and `config.py`.
+- Code calls only `ObservabilityRepository` ([`06-observability.md`](06-observability.md) Section 1). `TracingRepository` and `LoggingRepository`
+  are called by `ObservabilityRepository` and nothing else; `LoggingRepository` reads `TracingRepository.exception_type_name` only.
+- `TracingRepository` holds the OTel bootstrap as class-level attributes: `TracerProvider` with the `ALWAYS_ON` sampler, `BaggageSpanProcessor`
+  limited to `gen_ai.conversation.id`, `BatchSpanProcessor` with the OTLP exporter, `MeterProvider` with `PeriodicExportingMetricReader` over a
+  stdout `ConsoleMetricExporter` that writes each data point as one flat JSON line — set before the instrumentors run — and one instrumentor per
+  installed library in `INSTRUMENTED_LIBRARIES`. MCP has none there — the MCP SDK emits its own client and server spans; its HTTP calls go through `httpx2`, which needs its own entry.
+  Right after the instrumentors run, it `unwrap`s (`opentelemetry.instrumentation.utils`) every hook in `AGENT_MIDDLEWARE_HOOKS` on `AGENT_MIDDLEWARE_CLASS_PATH`,
+  so `create_agent` adds a graph node only for a hook a middleware overrides. It also `unwrap`s `create_agent` at every path in `CREATE_AGENT_PATHS`.
+- `LoggingRepository` holds the logging bootstrap as class-level attributes: `structlog` configured over the standard library, and one stdout handler on the root logger with a `structlog.stdlib.ProcessorFormatter` that renders every record — the service's and every library's — as the same JSON line, plus the app-or-library-warning filter.
+- Each method business code calls (`record_error`, `log_event`, `set_attributes`, `record_agent_io`, `record_agent_outcome`, `record_attempt_failure`, `record_tool_status`) and each recording step of the decorator (`record_input`, `record_output`)
+  and each FastAPI hook (`mark_agent_root`, `write_agent_outcome`) owns one try/except; everything else is a helper without one. A telemetry failure is written as a WARNING log line, never raised.
+- Backend queries: one `@staticmethod` per question, the query text inside the method, added together with its first caller. No method receives query text from its caller.
+- Constants live in `conts.py`; the service name and content capture come from `config.py`.
 
-### E.6 — Definitions Section
-- When the prompt uses domain-specific terms the LLM cannot infer, include a `[DEFINITIONS]` block at the top of `[INSTRUCTIONS]`.
-- Domain terms appear in **UPPERCASE** throughout the prompt (definitions, rules, task, examples).
-- Only define terms specific to this domain — not common English words. Terms not in the definitions list MUST NOT be uppercased.
+---
 
-### E.7 — Mandatory Confidence Score
-- Every prompt MUST instruct the LLM to return a **CONFIDENCE SCORE** (integer 1–5) per item, with the scale spelled out:
-  ```
-  CONFIDENCE SCORE (integer 1–5):
-    5 = Certain — explicitly and clearly present in the input
-    4 = High confidence — strong evidence supports this
-    3 = Moderate — some evidence but ambiguous
-    2 = Low — weak or indirect evidence
-    1 = Very low — barely mentioned, speculative
-  ```
-- The response format MUST include a `"score"` field per result item.
+## SECTION F — MCP client (`mcp_repository.py`)
+- Single class `McpRepository`. `load_tools()` returns the LangChain tools of the configured MCP servers through `langchain.mcp.MCPAdapter`
+  (`langchain[mcp]`, exact version pinned — the namespace is beta). Server URLs come from env. Each returned tool opens its own session per call. Canonical shape: [`reference/mcp_repository.py`](reference/mcp_repository.py).
+- A tool failure reaches the model as `ToolMessage(status="error")` carrying the server's `ToolError` text ([`19-tools.md`](19-tools.md) Section 4).
 
-### E.8 — Response Format & Parsing
-- Every GPT method calls `client.beta.chat.completions.parse()` with `response_format=<ResponseModel>` and returns `response.choices[0].message.parsed`. Never `json.loads` of raw response text.
-- The prompt states the output shape **and** `<ResponseModel>` enforces it — the two must describe the same structure. Specify exact keys and types, an inline example, and the empty-result form (`[]` or `{}`).
-- Every prompt MUST explicitly forbid markdown wrappers:
-  `- Do NOT wrap the response in markdown code blocks (no \`\`\`json or \`\`\`).`
-- Plain-text responses: return `response.choices[0].message.content` from the same call, as-is, no parsing.
-
-### E.9 — Confidence Scores Leave Here Unfiltered
-- The repository returns the **full unfiltered list** with every score. Filtering against the threshold is the service's ([`11-services.md`](11-services.md)).
+## SECTION G — Checkpoints (`checkpoint_repository.py`)
+- Single class `CheckpointRepository`. `saver` is a class-level `PostgresSaver` (`langgraph-checkpoint-postgres`) over a `ConnectionPool` built with
+  `kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}`; the connection string comes from env. Canonical shape: [`reference/checkpoint_repository.py`](reference/checkpoint_repository.py).
 
 ---
 
 ## Forbidden in this directory
-- No cross-mixing: the Oracle file has no GPT/CRM code; CRM has no SQL/GPT; GPT has no SQL/CRM.
+- No cross-mixing: the DB file has no LLM code; the LLM file has no SQL.
 - No business logic anywhere in this directory — no threshold comparison, no conditional derivation, no data transformation. The service computes the value; the repository moves it in or out ready-made.
+- No `name=` on `create_agent`.

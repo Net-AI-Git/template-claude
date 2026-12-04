@@ -29,8 +29,8 @@ context**, not by what it is about.
 | The text is… | Goes in | Loads |
 |---|---|---|
 | A fact true of every session — the workspace map, the two roots | [`CLAUDE.md`](CLAUDE.md) | Every session, re-read after `/compact` |
-| A constraint on code in one kind of file | a `paths:`-scoped file under [`rules/`](rules/) | When a matching file is **read** — never when one is written |
-| A constraint that must be resident even while writing a new file | an unscoped file under [`rules/`](rules/) (`00`, `01`, `05`) | Every session |
+| A constraint on code in one kind of file | a `paths:`-scoped file under [`rules/`](rules/) | When a matching file is read, written or edited — on a write, after the content was composed |
+| A constraint that must be resident even while writing a new file | an unscoped file under [`rules/`](rules/) (`00`, `01`, `02`) | Every session |
 | A procedure with steps, gates and a report | a skill under [`skills/`](skills/) | Name + description every session; body on invoke |
 | How Claude talks, asks and scopes its answers | [`output-styles/AI-Engineer.md`](output-styles/AI-Engineer.md) | System prompt, never compacted |
 | Something that must happen whether or not Claude decides to | a hook in [`settings.json`](settings.json) | On the lifecycle event |
@@ -38,10 +38,11 @@ context**, not by what it is about.
 
 Three consequences worth stating out loud:
 
-- **A `paths:` rule cannot make itself load.** It fires on a read. A task that starts by *writing* a
-  new file matches nothing, and after `/compact` it is gone until a matching file is read again.
-  [`rules/01-teach-lesson.md`](rules/01-teach-lesson.md) Section 2 is the manual patch, and it is why
-  that file stays unscoped.
+- **A `paths:` rule arrives late on a write.** It loads with the Read, Write or Edit that matches it, so
+  the first write of a new file — and the first write after `/compact` — is composed without it. The
+  `require-rules` hook in [`hooks/rules_review.py`](hooks/rules_review.py) denies such a write and names
+  the rules to Read; [`rules/01-teach-lesson.md`](rules/01-teach-lesson.md) Section 2 maps task type to
+  rule, and it is why that file stays unscoped.
 - **A skill's body persists once invoked.** It enters the conversation as one message and stays
   across later turns; Claude Code does not re-read the file. Write standing instructions, not
   one-time steps — and treat every line as a recurring token cost.
@@ -78,7 +79,7 @@ A new file under `rules/` needs approval first (`create-rule` Step 2). When one 
 ```markdown
 ---
 paths:
-  - "*/src/<layer>/**/*"
+  - "**/src/<layer>/**/*"
 ---
 
 # <Directory or phase name> — <Layer / Phase> Standards
@@ -106,7 +107,9 @@ paths:
 Rules for the rules:
 
 - `paths:` is the only frontmatter field Claude Code defines for a rule. Invent no others.
-- Every glob is name-free and anchored one level below the project root (`*/src/**/*.py`). Breadth is
+- Every glob is name-free. A service-root glob matches at any depth (`**/src/**/*.py`); a shared-root glob lists
+  both depths the shared root can sit at — the project root itself and one level below it
+  (`plans/**/*` and `*/plans/**/*`). Breadth is
   not portability — a bare `**/*.py` also matches this directory's own templates and any sibling
   checkout.
 - A file with no `paths:` is resident in every session. That is a deliberate, expensive choice; make
@@ -178,7 +181,10 @@ say, and two of them mean **deleting** text rather than adding it.
 final verification step", "double-check your answer", "use a subagent to confirm" compound with that
 and produce over-verification — more tokens, no more quality. A verification step survives here only
 when it runs something external and objective: a compiler, a test suite, an HTTP call, an XML
-well-formedness check. Re-reading its own output is not a step.
+well-formedness check. Re-reading its own output is not a step. One exception: a cold reader — a
+fresh-context subagent that reads only a written document and lists what it cannot understand — when the
+document's audience lacks the author's context. The author cannot simulate that reader;
+the pass runs on the cheapest model, reads nothing else, and is capped in rounds.
 
 **Delete: anti-laziness prompting.** `CRITICAL: you MUST…` on a tool or skill that under-triggered on
 an older model now over-triggers. Plain `Use X when…` is the correct strength.
@@ -186,7 +192,7 @@ an older model now over-triggers. Plain `Use X when…` is the correct strength.
 **Add: a delegation threshold wherever a skill mentions subagents.** Opus 5 delegates more readily
 than prior models, and delegation multiplies cost on small tasks. A skill that fans out says so
 conditionally — *when* the sweep is wide enough to justify it — and never delegates verification of
-its own work. Independent of cost: a subagent summary does not satisfy a read list, because `Explore`
+its own work, except the cold reader above. Independent of cost: a subagent summary does not satisfy a read list, because `Explore`
 and `Plan` load neither `CLAUDE.md` nor this ruleset
 ([`rules/01-teach-lesson.md`](rules/01-teach-lesson.md) Section 3).
 

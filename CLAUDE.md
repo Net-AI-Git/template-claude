@@ -1,19 +1,20 @@
-# Workspace — Migdal AI Microservices
+# Workspace — AI Microservices
 
 ## What this workspace is
 
-Every top-level directory is one independent unit, cloned from the same FastAPI template and
-evolved separately. There is no shared package and no root build.
+The shared root is a repository holding several services, each cloned from the same FastAPI template and
+evolved separately. Shared code lives only in shared libraries; there is no root build.
 
 Two roles, told apart by structure — never by name:
 
 | Role | What it is | How to recognise it |
 |---|---|---|
-| **service root** | A deployable service. Self-contained: its own `main.py`, `src/`, `tests/`, `Dockerfile`, `requirements.txt`, `pyproject.toml`, `.env`. | Any top-level directory that **contains `src/`**. There are several. |
-| **shared root** | Shared, non-deployable infrastructure serving **all** services. | The single top-level directory matching `*/plans/`; the same directory holds `docs/SDD/` and `docs/spec/` and has **no `src/`**. If that glob matches zero or more than one, stop and ask. |
+| **service root** | A deployable service. Self-contained: its own `main.py`, `src/`, `tests/`, `Dockerfile`, `pyproject.toml`, `uv.lock`, `.env`. | Any directory with a **`Dockerfile` at its root**, at any depth below the shared root; a file belongs to the nearest such ancestor. There are several. |
+| **shared library** | Code several services import. Not deployable. | A directory with `src/` and **no `Dockerfile`** in it or in any ancestor. |
+| **shared root** | The repository that holds the services, and the shared, non-deployable artifacts serving **all** of them. | The single top-level directory that has service roots below it and is **not itself one**; the shared artifacts live at its root. If zero or more than one qualifies, stop and ask. |
 
 **Directory names are placeholders and change.** Locate a root by its marker, not by memory. Never write
-a literal top-level directory name in `.claude/` — use name-free globs (`*/src/services/*.py`) and paths
+a literal top-level directory name in `.claude/` — use name-free globs (`**/src/services/*.py`) and paths
 relative to a unit root. Renaming a directory must never break anything.
 
 Services start from the same template, then diverge. Each one owns its own copy of every file under
@@ -24,30 +25,24 @@ still match.
 
 | Artifact | Location under the shared root |
 |---|---|
-| SDD — one per feature | `docs/SDD/<feature_name>/` |
-| Approved waivers / spec documents | `docs/spec/` |
-| Test-process docs | `docs/testing-process/` |
 | Implementation plans | `plans/` |
-| Splunk dashboards | `splunk_dashboard/` |
-| Splunk audit tooling | `splunk_audit/` |
 | Operational helper scripts (run servers, reset a DB, …) | `scripts/` |
 | Postman collections | `postman/` |
 | Evaluation sets | `evaluations/` |
 | Experimentation notebooks | `notebooks/` |
 | Scratch files (throwaway, flat) | `tests/tmp/` |
-| Client certificates (mount point; contents never committed) | `certificates/` |
 | Cross-cutting operational guides | `docs/` |
 
-A service root never grows its own `docs/`, `plans/`, `splunk_dashboard/`, `postman/`, `evaluations/`,
+A service root never grows its own `docs/`, `plans/`, `postman/`, `evaluations/`,
 `notebooks/`, `scripts/`, or `tests/tmp/`.
-When a skill or rule asks for "the SDD", "the plan", or "the spec", it means the one under the shared
+When a skill or rule asks for "the plan", it means the one under the shared
 root, named after the feature — not a per-service copy.
 
 ## The ruleset is law
 
 [`.claude/rules/00-overview.md`](rules/00-overview.md) indexes the binding standards for writing code in
 any service. They are not reference documents. Rules scoped with `paths:` frontmatter load when a
-matching file is read; the rest load every session.
+matching file is read, written or edited; the rest load every session.
 
 When a request conflicts with a rule: state the conflict in one sentence, stop, offer the
 compliant path, wait. Never write rule-violating code silently.
@@ -56,8 +51,8 @@ compliant path, wait. Never write rule-violating code silently.
 
 - A change belongs to exactly **one** service root. Touching two service trees in a single change
   requires saying so first and waiting for approval.
-- Duplication across services is expected and correct — they are separate deployables, not a
-  shared library. Never extract common code into a root-level package.
+- Duplication across services is expected and correct — they are separate deployables. Code several
+  services need goes in a shared library, never in a sibling service.
 - `dev-docs/` is a separate git repository checked out inside this workspace. Do not commit to it or
   edit it unless explicitly asked.
 - `.claude/` is also its own git repository, pulled and pushed independently of the workspace. A change
@@ -91,10 +86,12 @@ Every command runs from the service root, never from the workspace root:
 
 ```bash
 cd <the service root you are working in>
-pip install -r requirements.txt
-poetry install
-.venv/Scripts/python -m uvicorn main:app
+uv sync
+uv run uvicorn main:app
 ```
+
+Dependencies are managed with `uv` only: `uv sync` installs from `uv.lock`, `uv add <package>` / `uv remove <package>`
+change `pyproject.toml` and `uv.lock` together. Never `pip install`.
 
 Health check: `http://127.0.0.1:8000/api/ping`. Both commands fail without a filled `.env`.
 
@@ -111,3 +108,11 @@ Writing or changing one of those files — a rule, a skill, this map, the output
 [`prompt-authoring.md`](prompt-authoring.md): which mechanism holds which text, the rule and skill
 templates, and what Claude Opus 5 needs said (and left unsaid). The four `create-`/`update-` skills
 read it before they write.
+
+## Rule review after every code change
+
+At the end of every turn that changed a git-tracked governed file — by any tool — a `Stop` hook ([`hooks/rules_review.py`](hooks/rules_review.py))
+runs one [`rule-reviewer`](agents/rule-reviewer.md) agent per changed file × matching rule, in parallel. Their
+findings arrive as questions: fix what the rule requires, reject the rest with a one-line reason. Only the main
+session edits — a reviewer never does. Before that, a `PreToolUse` hook denies any write whose governing rules are
+not in context and names the rule files to Read first.

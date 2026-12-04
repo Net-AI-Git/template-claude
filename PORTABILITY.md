@@ -1,6 +1,6 @@
 # Portability — why this config names no directory
 
-This directory is its own git repository (`migdal-template-claude`). It is cloned into a workspace,
+This directory is its own git repository, the template repository. It is cloned into a workspace,
 not written for one. Everything under `rules/`, `skills/` and `output-styles/` must produce the same
 behaviour in any repository whose services carry a `src/` — with no edit, and no root `CLAUDE.md`
 required to interpret it.
@@ -34,8 +34,8 @@ resolves its own terms:
 
 | Term | Marker | Never contains |
 |---|---|---|
-| **service root** | any directory containing `src/` | `docs/`, `plans/` |
-| **shared root** | the directory matching `*/plans/`; it also holds `docs/SDD/` and `docs/spec/` | `src/` |
+| **service root** | any directory with a `Dockerfile` at its root, at any depth below the shared root; a file belongs to the nearest such ancestor | `docs/`, `plans/` |
+| **shared root** | the top-level directory with service roots below it, not itself one; holds `plans/` at its root | `src/` at its root |
 
 There is exactly one shared root and several service roots. If a locator glob matches zero or more
 than one, stop and ask — that is a tree the ruleset was not written for.
@@ -47,7 +47,7 @@ Locate a root by its marker, not by memory.
 Two repositories share one working tree, and every file belongs to exactly one of them. The test is
 not "is it about Claude" — it is **would this sentence still be true in a different workspace?**
 
-| | **This repository** (`migdal-template-claude`) | **The workspace repository** |
+| | **This repository** (the template repository) | **The workspace repository** |
 |---|---|---|
 | Holds | How to write code here: rules, skills, output styles, the workspace map | The code, and one identity card per service |
 | True in another workspace? | Yes, unchanged | No — it describes these services |
@@ -64,7 +64,7 @@ drift, and `docs/en/memory.md` warns that when two instructions disagree Claude 
 Until 2026-09-16 this workspace carried **27** `CLAUDE.md` files: one per service root, one per layer
 under each `src/`, one per shared-root directory. Twenty of them were byte-identical duplicates across
 two services, `tests/` existed in three copies, and 118 markdown links pointed from them back into
-`.claude/`. Twenty-four were deleted and their content moved into `rules/` as `05-service-shape.md`,
+`.claude/`. Twenty-four were deleted and their content moved into `rules/` as `02-service-shape.md`,
 `10`–`17` and `20`–`24`.
 
 Three reasons, in order of weight:
@@ -80,8 +80,9 @@ Three reasons, in order of weight:
 
 What the move did **not** buy, so nobody designs around a myth: compaction behaviour is identical.
 `docs/en/context-window.md` puts path-scoped rules and nested `CLAUDE.md` in the same row — both
-reload only when their trigger file is read again. Neither fires when Claude *writes* a new file. The
-manual patch for that is `01-teach-lesson.md` Section 2, and it is why that file stays unscoped.
+reload only when their trigger file is read, written or edited again. On a write they arrive after the
+content was composed; the `require-rules` hook and `01-teach-lesson.md` Section 2 cover that, and the
+latter is why that file stays unscoped.
 
 ### The one exception: the service identity card
 
@@ -91,7 +92,6 @@ Each service root keeps a short `CLAUDE.md`. It is the inverse of everything abo
 | Belongs in the identity card | Belongs in `rules/` |
 |---|---|
 | What this service does, in one sentence | What every service must do |
-| Which shape it is (FastAPI / cron) | What each shape requires |
 | Which layers and repositories it actually uses | How to write each layer |
 | Commands unique to it | The standard install and run commands |
 
@@ -112,12 +112,12 @@ Applied in this order of preference:
 1. **Unit-relative path** — drop the root segment entirely. `<service>/src/repositories/x.py` →
    `src/repositories/x.py`. Any path in the ruleset written *without* a leading `*/` is relative to a
    service root. This is the default and covers most cases.
-2. **Name-free glob** — for anything that must cross a root boundary. `<helper>/docs/spec/` →
-   `**/docs/spec/`. Also the only form usable in `paths:` frontmatter.
+2. **Name-free glob** — for anything that must cross a root boundary. `<helper>/plans/` →
+   `*/plans/`. Also the only form usable in `paths:` frontmatter.
 3. **Structural predicate** — for the rare statement that has to distinguish the roots: *"the shared
-   root's `docs/spec/`"*, not a name. Stated once in the Vocabulary block, never re-derived.
+   root's `plans/`"*, not a name. Stated once in the Vocabulary block, never re-derived.
 
-A **basename** (`splunk_repository.py`, `Dockerfile`) is the strongest form when the file is unique
+A **basename** (`observability_repository.py`, `Dockerfile`) is the strongest form when the file is unique
 by name — it is directory-independent by construction.
 
 ## The targeting layer
@@ -134,23 +134,21 @@ Current scoping, all name-free:
 
 | File | Loads |
 |---|---|
-| `00`, `01`, `05-service-shape.md` | no `paths:` — resident every session, re-injected after `/compact` |
-| `02-code-layout.md`, `04-error-and-logging.md` | `*/src/*.py`, `*/src/**/*.py`, `*/main.py`, `*/run_*.py` |
-| `03-code-quality.md` | the same four, plus `*/tests/**/*.py` |
-| `06-container-build.md` | `*/Dockerfile*`, `*/docker-compose.{yaml,yml}`, `*/.dockerignore`, `**/reference/Dockerfile*` |
-| `10-src-package.md` | `*/src/*.py` — the package root only, never the layers below it |
-| `11`…`14` | `*/src/{services,repositories,routes,schemas}/**/*` |
-| `15-data.md` | `*/src/data/**/*`, `*/evaluations/**/*` |
-| `16-notebooks.md` | `*/notebooks/**/*`, `*/src/**/*.ipynb` |
-| `17-tests.md` | `*/tests/**/*` |
-| `20-docs-sdd.md` | `*/docs/SDD/**/*`, `*/docs/spec/**/*`, `*/docs/testing-process/**/*`, `*/docs/splunk.md` |
-| `21`…`25` | `*/{plans,postman,splunk_dashboard,splunk_audit,scripts}/**/*` |
+| `00`, `01`, `02-service-shape.md` | no `paths:` — resident every session, re-injected after `/compact` |
+| `03-code-layout.md`, `05-error-and-logging.md` | `**/src/*.py`, `**/src/**/*.py`, `**/main.py` |
+| `04-code-quality.md` | the same three, plus `**/tests/**/*.py` |
+| `10-src-package.md` | `**/src/*.py` — the package root only, never the layers below it |
+| `11`…`14` | `**/src/{services,repositories,routes,schemas}/**/*` |
+| `15-data.md` | `**/src/data/**/*`, `*/evaluations/**/*` |
+| `16-prompts.md` | `**/src/prompts/**/*` |
+| `17-tests.md` | `**/tests/**/*` |
+| `18` | `*/scripts/**/*` |
+| `19-tools.md` | `**/src/tools/**/*` |
+| `20-agents.md` | `**/src/agents/**/*` |
+| `21-docker.md` | `**/Dockerfile*`, `**/.dockerignore` |
 
-`06`'s last entry is deliberately `**/reference/...` and not `.claude/rules/reference/...`: under a
-symlink this directory is not at `.claude/rules/`, and a hardcoded install path stops matching.
-
-**Name-freedom and correct targeting are two different properties.** Both `03` and `20` once had only
-the first, and both were narrowed on 2026-09-16. `03` was `**/*.py`, which matched this directory's own
+**Name-freedom and correct targeting are two different properties.** Both `04` and `20` once had only
+the first, and both were narrowed on 2026-09-16. `04` was `**/*.py`, which matched this directory's own
 `reference/` templates, tooling shipped inside `skills/`, the vendored docs mirror, and any sibling
 checkout beside the services — a 100-plus-line rule with a 20-item checklist loading against files it
 was never written for. `20` was `*/docs/**`, which reached into a separate git repository the workspace
@@ -167,8 +165,8 @@ wrong one.
 `**/`-anchored glob for the same reason the rules are — it must survive a rename:
 
 ```
-Edit(**/docs/SDD/**)  ·  Edit(**/docs/spec/**)  ·  Edit(**/src/repositories/splunk_repository.py)
-Edit(**/Dockerfile*)  ·  Edit(**/requirements.txt)  ·  Edit(**/pyproject.toml)
+Edit(**/src/repositories/observability_repository.py)
+Edit(**/src/repositories/tracing_repository.py)  ·  Edit(**/Dockerfile*)  ·  Edit(**/pyproject.toml)  ·  Edit(**/uv.lock)  ·  Bash(uv add *)
 ```
 
 Use `Edit(...)`, never `Write(...)` — `docs/en/permissions.md` states that a `Write(path)` rule is
@@ -183,7 +181,7 @@ the workspace root, or the enforcement layer silently does not load while the ru
 | Travels | Does not |
 |---|---|
 | The habit, the contracts, the `> Why` paragraphs | Any literal directory name |
-| The Splunk event shape and log statuses | The service identity cards — one per service, by design |
+| The observability event shape and log statuses | The service identity cards — one per service, by design |
 | Naming conventions, layer placement | The approval file list (now in `settings.json`) |
 | The `paths:` globs, because they are structural | Anything assuming a specific tree depth |
 | The workspace map, at `CLAUDE.md` in this directory | A `CLAUDE.md` at the workspace root — deleted, and it must stay deleted |
@@ -198,12 +196,13 @@ Say these out loud rather than pretending they are solved:
   `paths:` globs have no negation operator. Fallback: a positive marker unique to it (`*/plans/`).
 - **Cardinality.** "Exactly one shared root" is a fact about the tree, not something a rule enforces.
   Fallback: the Vocabulary block says to stop and ask when the glob matches zero or many.
-- **Depth.** Every glob assumes services sit one level below the project root. A deeper layout breaks
-  them, and `paths:` has no ancestor-relative mode.
-- **Residency.** A path-scoped rule cannot make itself load. It fires on a *read*; a task that starts
-  by *writing* a new file matches nothing, and after `/compact` it is gone until a matching file is
-  read again. `01-teach-lesson.md` Section 2 is the manual patch for this, and it is the reason that
-  file stays unscoped.
+- **Depth.** Service-root globs use `**/` and match services at any depth; shared-root globs list two
+  depths (`scripts/**/*` and `*/scripts/**/*`), so the shared root may be the project root or sit one level below it.
+  Deeper than that is not matched — `paths:` has no ancestor-relative mode.
+- **Residency.** A path-scoped rule loads with the Read, Write or Edit that matches it — on a write,
+  after the content was composed — and after `/compact` it is gone until a matching file is touched
+  again. The `require-rules` hook and `01-teach-lesson.md` Section 2 cover this; the latter is the
+  reason that file stays unscoped.
 
 ## Reuse across repositories
 
@@ -260,7 +259,7 @@ host for every change made here.
 
 The whole targeting layer rests on one unstated assumption: that `paths:` globs anchor to the
 **project root**. They do. Observed 2026-09-16, session started at the workspace root: reading a
-service directory's `src/services/<feature>_service.py` loaded `02`, `03` and `04` — so
+service directory's `src/services/<feature>_service.py` loaded `03`, `04` and `05` — so
 `*/src/**/*.py` matched a path whose first segment is the service directory, and `*` consumed
 exactly one segment. The claim in **The targeting layer** above now has evidence behind it rather
 than inference.

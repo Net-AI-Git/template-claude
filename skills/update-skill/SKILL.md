@@ -14,7 +14,7 @@ If the targeted skill does not exist → STOP and tell the user to run `create-s
 ## Required Input
 
 - The target skill name. If missing or ambiguous → list all skills under `${CLAUDE_PROJECT_DIR}/.claude/skills/` and ask, do not pick.
-- The change the user wants, in their own words. Example: "the sync-sdd skill must also reject changes to repository CLAUDE.md without explicit approval".
+- The change the user wants, in their own words. Example: "the add-mcp-tool skill must also add a route for the tool".
 
 If the wording is too vague to compress without losing meaning → ask one focused question, then stop.
 

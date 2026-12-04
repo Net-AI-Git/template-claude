@@ -62,8 +62,8 @@ description: <what the skill does, in the third person>. Use when <the task cont
 - Write generically — never bind the skill to a specific feature name, service, or project. Use placeholders (e.g. `<feature_name>`, `<name>`) and general phrasing so it stays reusable when `.claude/` is copied to another project.
 - Match freedom to fragility: a fragile one-right-way operation gets an exact command or a verbatim template; an open-ended judgement gets direction and room. Over-specifying a judgement produces a worse answer than leaving it open.
 - A step that writes a file states the length that file should be, or hands over a template whose shape decides it. Left unsaid, written deliverables run long.
-- No self-verification step. A step survives only when it runs something external and objective — a compiler, a test suite, an HTTP call, a schema check. Re-reading its own output is not a step.
-- A step that mentions a subagent states the threshold that justifies one: a sweep too wide to finish in a handful of tool calls. Never a subagent to check the skill's own work.
+- No self-verification step. A step survives only when it runs something external and objective — a compiler, a test suite, an HTTP call, a schema check. Re-reading its own output is not a step — except a cold reader (`prompt-authoring.md`, "Delete: self-verification scaffolding").
+- A step that mentions a subagent states the threshold that justifies one: a sweep too wide to finish in a handful of tool calls. Never a subagent to check the skill's own work, except that cold reader.
 - No examples, no rationale, no preamble — unless the user explicitly asked for them.
 - Do NOT add sections the user didn't request. `Gotchas` is omitted, not left empty, when there is nothing to put in it.
 
