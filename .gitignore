@@ -8,3 +8,6 @@ settings.local.json
 __pycache__/
 *.pyc
 
+# Git worktrees Claude Code creates for the host project
+worktrees/
+
