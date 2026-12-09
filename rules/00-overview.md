@@ -73,6 +73,7 @@ A service root also carries its own `CLAUDE.md` — a short identity card the te
 - When generating code: read Phase 0 → follow Phase 1 → review against Phase 2 → harden with Phase 3 → instrument with Phase 4.
 - After every turn that changed a git-tracked governed file, `rule-reviewer` agents check each changed file against each rule that
   governs it, and return their findings as questions for the main session to fix or reject (`.claude/CLAUDE.md`, "Rule review after every code change").
-- Code written before this ruleset is migrated when touched: every file a change edits is brought into compliance in that
-  change, creating any template directory the service lacks. New code always complies. No repo-wide refactor.
+- Code written before this ruleset is migrated when touched: only the code a change touches is brought into compliance in that
+  change, creating any template directory the service lacks; the rest of the file stays as it is. New code always complies. No
+  repo-wide refactor.
 - When any conflict arises, the stricter, more specific rule wins.
