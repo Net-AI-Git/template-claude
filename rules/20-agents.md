@@ -7,7 +7,7 @@ paths:
 
 > An agent is a LangGraph `StateGraph` inside a service, entered like a service: routes and tools call its `run_<agent>(state)`.
 > **Scope:** the graph, its nodes, its state, routing, failures and checkpoints. Canonical shape: [`reference/agent_graph.py`](reference/agent_graph.py) · [`reference/agent_nodes.py`](reference/agent_nodes.py) · [`reference/agent_states.py`](reference/agent_states.py).
-> Span and attribute calls are [`06-observability.md`](06-observability.md); prompt text is [`16-prompts.md`](16-prompts.md).
+> Run and attribute calls are [`06-observability.md`](06-observability.md); prompt text is [`16-prompts.md`](16-prompts.md).
 
 ## SECTION 1: FILES AND ENTRY POINT
 
@@ -30,12 +30,12 @@ paths:
 - Branching is a conditional edge. A routing function `route_after_<node_name>(state) -> str` reads only `state` and returns the next node's name.
 - `Command` only when one node must both update state and choose the next node. `Send` only to run one node per item of a list known at runtime.
 - Every loop ends on a condition in `state`. `recursion_limit` is the backstop, not the exit.
-- The graph is compiled once, at module level in `<agent>_graph.py`, with `name=<AGENT>_NAME` — the agent's name in `AGENT_ROUTES` — and
+- The graph is compiled once, at module level in `<agent>_graph.py`, with `name=<AGENT>_NAME` from `conts.py` and
   `CheckpointRepository.saver` ([`12-repositories.md`](12-repositories.md) Section G). `main.py`'s lifespan calls its `setup()` once.
 
 ## SECTION 3: A NODE — ONE STEP
 
-> Why: every node boundary is a checkpoint and every node is a span. One step per node means a resume redoes the least work and the trace reads as the flow.
+> Why: every node boundary is a checkpoint and every node is a run. One step per node means a resume redoes the least work and the trace reads as the flow.
 
 - A node does one thing: one LLM call, one tool round, one lookup or one decision.
 - Signature: `<node_name>(state: <Agent>State, runtime: Runtime[<Agent>Context]) -> dict`, named `<verb>_<object>`.
@@ -45,7 +45,7 @@ paths:
 
 ## SECTION 4: STATE
 
-> Why: state is saved at every checkpoint and stored in every span. Whatever is in it is persisted, repeated and read by every later step.
+> Why: state is saved at every checkpoint and stored in every run. Whatever is in it is persisted, repeated and read by every later step.
 
 - State holds only what a later step reads. A value derivable from other keys is computed when needed, not stored.
 - State holds raw data — never formatted prompt text. A node builds the LLM user content from raw `state` inside itself.
@@ -63,9 +63,9 @@ paths:
   `try` it calls `ObservabilityRepository.record_attempt_failure()` when `update["failed_node"]` is set.
 - On success the node returns its keys with `"failed_node": None` and `"attempt": 0`.
 - The routing function after a node sends a failure back to the same node while `attempt < MAX_NODE_ATTEMPTS`, and to `END` after that.
-  Each retry is a new call of the node — its own span ([`06-observability.md`](06-observability.md) Section 4).
+  Each retry is a new call of the node — its own run ([`06-observability.md`](06-observability.md) Section 4).
 - A failed run ends with `failed_node` and `attempt` set. `run_<agent>` returns `<Agent>Result` — the answer, `stop_reason`, `failed_node`, `attempts`
-  ([`14-schemas.md`](14-schemas.md)) — and writes the same outcome with `record_agent_outcome` ([`06-observability.md`](06-observability.md) Section 5):
+  ([`14-schemas.md`](14-schemas.md)) — and writes the same outcome with `record_agent_outcome` inside its `conversation` block ([`06-observability.md`](06-observability.md) Section 5):
   `stop_reason` is `error` when `failed_node` is set, `completed` otherwise.
 
 ## SECTION 6: HUMAN APPROVAL

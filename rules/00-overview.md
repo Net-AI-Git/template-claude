@@ -57,7 +57,7 @@ A service root also carries its own `CLAUDE.md` — a short identity card the te
 
 ## Reference Implementation
 
-- [`reference/observability_repository.py`](reference/observability_repository.py) · [`reference/tracing_repository.py`](reference/tracing_repository.py) · [`reference/logging_repository.py`](reference/logging_repository.py) — the canonical observability repositories every service's copies start from. [`reference/observability_conts.py`](reference/observability_conts.py) and [`reference/observability_config.py`](reference/observability_config.py) are the blocks they import, merged into the service's `conts.py` and `config.py`.
+- [`reference/observability_repository.py`](reference/observability_repository.py) · [`reference/tracing_repository.py`](reference/tracing_repository.py) — the canonical observability repositories every service's copies start from. [`reference/observability_conts.py`](reference/observability_conts.py) and [`reference/observability_config.py`](reference/observability_config.py) are the blocks they import, merged into the service's `conts.py` and `config.py`.
 
 - [`reference/agent_graph.py`](reference/agent_graph.py) · [`reference/agent_nodes.py`](reference/agent_nodes.py) · [`reference/agent_states.py`](reference/agent_states.py) · [`reference/checkpoint_repository.py`](reference/checkpoint_repository.py) — the canonical LangGraph agent every `agents/<agent>_graph.py` and `<agent>_nodes.py` mirrors.
 

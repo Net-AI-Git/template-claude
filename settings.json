@@ -2,9 +2,8 @@
   "permissions": {
     "allow": [
       "WebSearch",
-      "WebFetch(domain:opentelemetry.io)",
+      "WebFetch(domain:docs.langchain.com)",
       "WebFetch(domain:www.anthropic.com)",
-      "WebFetch(domain:docs.opensearch.org)",
       "WebFetch(domain:raw.githubusercontent.com)",
       "mcp__claude-vscode__getDiagnostics",
       "Bash(uv sync)",

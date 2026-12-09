@@ -65,21 +65,17 @@ themselves.
 
 ---
 
-## SECTION E — Observability (`observability_repository.py`, `tracing_repository.py`, `logging_repository.py`)
-- Canonical implementation: [`reference/observability_repository.py`](reference/observability_repository.py) · [`reference/tracing_repository.py`](reference/tracing_repository.py) · [`reference/logging_repository.py`](reference/logging_repository.py), with [`reference/observability_conts.py`](reference/observability_conts.py) and [`reference/observability_config.py`](reference/observability_config.py) merged into the service's `conts.py` and `config.py`.
-- Code calls only `ObservabilityRepository` ([`06-observability.md`](06-observability.md) Section 1). `TracingRepository` and `LoggingRepository`
-  are called by `ObservabilityRepository` and nothing else; `LoggingRepository` reads `TracingRepository.exception_type_name` only.
-- `TracingRepository` holds the OTel bootstrap as class-level attributes: `TracerProvider` with the `ALWAYS_ON` sampler, `BaggageSpanProcessor`
-  limited to `gen_ai.conversation.id`, `BatchSpanProcessor` with the OTLP exporter, `MeterProvider` with `PeriodicExportingMetricReader` over a
-  stdout `ConsoleMetricExporter` that writes each data point as one flat JSON line — set before the instrumentors run — and one instrumentor per
-  installed library in `INSTRUMENTED_LIBRARIES`. MCP has none there — the MCP SDK emits its own client and server spans; its HTTP calls go through `httpx2`, which needs its own entry.
-  Right after the instrumentors run, it `unwrap`s (`opentelemetry.instrumentation.utils`) every hook in `AGENT_MIDDLEWARE_HOOKS` on `AGENT_MIDDLEWARE_CLASS_PATH`,
-  so `create_agent` adds a graph node only for a hook a middleware overrides. It also `unwrap`s `create_agent` at every path in `CREATE_AGENT_PATHS`.
-- `LoggingRepository` holds the logging bootstrap as class-level attributes: `structlog` configured over the standard library, and one stdout handler on the root logger with a `structlog.stdlib.ProcessorFormatter` that renders every record — the service's and every library's — as the same JSON line, plus the app-or-library-warning filter.
-- Each method business code calls (`record_error`, `log_event`, `set_attributes`, `record_agent_io`, `record_agent_outcome`, `record_attempt_failure`, `record_tool_status`) and each recording step of the decorator (`record_input`, `record_output`)
-  and each FastAPI hook (`mark_agent_root`, `write_agent_outcome`) owns one try/except; everything else is a helper without one. A telemetry failure is written as a WARNING log line, never raised.
-- Backend queries: one `@staticmethod` per question, the query text inside the method, added together with its first caller. No method receives query text from its caller.
-- Constants live in `conts.py`; the service name and content capture come from `config.py`.
+## SECTION E — Observability (`observability_repository.py`, `tracing_repository.py`)
+- Canonical implementation: [`reference/observability_repository.py`](reference/observability_repository.py) · [`reference/tracing_repository.py`](reference/tracing_repository.py), with [`reference/observability_conts.py`](reference/observability_conts.py) and [`reference/observability_config.py`](reference/observability_config.py) merged into the service's `conts.py` and `config.py`.
+- Code calls only `ObservabilityRepository` ([`06-observability.md`](06-observability.md) Section 1), which delegates every method to `TracingRepository`; nothing else calls `TracingRepository`.
+- `TracingRepository` holds the LangSmith bootstrap as class-level attributes: one `Client` with `tracing_sampling_rate=1.0` and `hide_inputs`, `hide_outputs`,
+  `hide_metadata` set to `False`, registered with `configure(client=..., enabled=True, project_name=...)` — every run, `traceable`'s and LangChain's, goes through it.
+  No instrumentor: the SDK traces LangChain and LangGraph runs itself.
+- Each method business code calls (`record_error`, `set_attributes`, `record_agent_outcome`, `record_attempt_failure`, `record_tool_status`) and the outcome write
+  when a `conversation` block ends (`write_agent_outcome`) owns one try/except; everything else is a helper without one. A telemetry failure is written as a WARNING log line, never raised.
+- Backend queries: one `@staticmethod` per question, the filter text inside the method, sent through the SDK's runs resource (`client.runs`) — never `list_runs` or `read_run`,
+  which are deprecated. Added together with its first caller. No method receives filter text from its caller.
+- Constants live in `conts.py`; the LangSmith project comes from `config.py`.
 
 ---
 

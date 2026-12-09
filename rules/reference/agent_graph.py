@@ -48,11 +48,10 @@ def run_example_agent(state: ExampleAgentState) -> ExampleAgentResult:
         config = {"configurable": {"thread_id": state["conversation_id"]}, "recursion_limit": EXAMPLE_AGENT_MAX_STEPS}
         with ObservabilityRepository.conversation(state["conversation_id"]):
             final_state = EXAMPLE_AGENT_GRAPH.invoke(state, config=config, context=ExampleAgentContext(max_items=EXAMPLE_AGENT_MAX_ITEMS))
-        stop_reason = AGENT_STOP_REASON_ERROR if final_state["failed_node"] else AGENT_STOP_REASON_COMPLETED
-        agent_result = ExampleAgentResult(answer=final_state["answer"], stop_reason=stop_reason, failed_node=final_state["failed_node"],
-                                          attempts=final_state["attempt"] or None)
-        ObservabilityRepository.record_agent_outcome(stop_reason, final_state["failed_node"], final_state["attempt"])
-        ObservabilityRepository.record_agent_io(state["question"], agent_result.model_dump_json())
+            stop_reason = AGENT_STOP_REASON_ERROR if final_state["failed_node"] else AGENT_STOP_REASON_COMPLETED
+            agent_result = ExampleAgentResult(answer=final_state["answer"], stop_reason=stop_reason, failed_node=final_state["failed_node"],
+                                              attempts=final_state["attempt"] or None)
+            ObservabilityRepository.record_agent_outcome(stop_reason, final_state["failed_node"], final_state["attempt"])
     except Exception as err:
         ObservabilityRepository.record_error(err)
     return agent_result

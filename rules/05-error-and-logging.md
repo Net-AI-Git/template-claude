@@ -19,7 +19,7 @@ paths:
 - Structure: try → except → return. What the `except` contains is [`06-observability.md`](06-observability.md) Section 3.
 - Catch `Exception` broadly — NOT specific types.
 - ALL logic that produces the return value MUST live inside `try` — nothing after the `except` block except the `return`.
-- No manual `time.time()` or duration calculations — the span records timing.
+- No manual `time.time()` or duration calculations — the run records timing.
 
 ## SECTION 2: HELPER FUNCTIONS — NO TRY/EXCEPT
 - Internal helpers (`parse_llm_response`, `format_payload`, etc.) have NO try/except.
@@ -32,7 +32,7 @@ paths:
 - No `except: pass` or `except: return` — every `except` records the failure ([`06-observability.md`](06-observability.md) Section 3).
 - Any failure = entire function fails. No partial execution or recovery.
 - **An exception is not the only silent failure.** A query that matched nothing, a filter that removed everything, a lookup that found no rows, a loop whose body never ran, a guard that returned early — none of these raise, and all of them end the work. They are covered by this section.
-- **A result of nothing is recorded with the reason it is nothing.** The span must let a reader tell "there was nothing to do" apart from "we failed to find what was there". A count via `set_attributes` is usually enough ([`06-observability.md`](06-observability.md) Section 5); where the distinction is not visible from a count, say which case it was.
+- **A result of nothing is recorded with the reason it is nothing.** The run must let a reader tell "there was nothing to do" apart from "we failed to find what was there". A count via `set_attributes` is usually enough ([`06-observability.md`](06-observability.md) Section 5); where the distinction is not visible from a count, say which case it was.
 - **Never return a safe default that reads as success without recording that the default was used** (`fallback.used`, [`06-observability.md`](06-observability.md) Section 5). The safe default exists so the flow survives (Section 4) — not so the failure disappears.
 
 ## SECTION 4: SERVICE ENTRY FUNCTIONS
@@ -75,7 +75,7 @@ def run_feature(state: dict) -> FeatureNameResponse | None:
 - [ ] Every orchestrator / service / repository function has exactly ONE try/except (catches `Exception`); routes have none (Section 1)
 - [ ] No `except: pass` or `except: return` — every except records the failure (Section 3)
 - [ ] No manual timestamps or duration calculations (Section 1)
-- [ ] Empty results are distinguishable from failures on the span (Section 3)
+- [ ] Empty results are distinguishable from failures on the run (Section 3)
 - [ ] No safe default returned without a record that it was used (Section 3)
 - [ ] Helpers have NO try/except (errors bubble up) (Section 2)
 - [ ] Service entry functions return safe defaults (don't crash orchestrator) — except those called from a tool, which raise `ToolError` (Section 4)
