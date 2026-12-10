@@ -69,7 +69,7 @@ themselves.
 - Canonical implementation: [`reference/observability_repository.py`](reference/observability_repository.py) · [`reference/tracing_repository.py`](reference/tracing_repository.py), with [`reference/observability_conts.py`](reference/observability_conts.py) and [`reference/observability_config.py`](reference/observability_config.py) merged into the service's `conts.py` and `config.py`.
 - Code calls only `ObservabilityRepository` ([`06-observability.md`](06-observability.md) Section 1), which delegates every method to `TracingRepository`; nothing else calls `TracingRepository`.
 - `TracingRepository` holds the LangSmith bootstrap as class-level attributes: one `Client` with `tracing_sampling_rate=1.0` and `hide_inputs`, `hide_outputs`,
-  `hide_metadata` set to `False`, registered with `configure(client=..., enabled=True, project_name=...)` — every run, `traceable`'s and LangChain's, goes through it.
+  `hide_metadata` set to `False`, registered with `configure(client=..., enabled=IS_TRACING_ENABLED, project_name=...)` — `IS_TRACING_ENABLED` from `config.py`, false only when `LANGSMITH_TRACING` is `false` — every run, `traceable`'s and LangChain's, goes through it.
   No instrumentor: the SDK traces LangChain and LangGraph runs itself.
 - Each method business code calls (`record_error`, `set_attributes`, `record_agent_outcome`, `record_attempt_failure`, `record_tool_status`) and the outcome write
   when a `conversation` block ends (`write_agent_outcome`) owns one try/except; everything else is a helper without one. A telemetry failure is written as a WARNING log line, never raised.

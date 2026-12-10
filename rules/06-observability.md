@@ -99,10 +99,11 @@ def run_feature(state: dict) -> dict | None:
 
 ## SECTION 8: CONFIGURATION
 
-> Why: the decisions behind the data — every run, full content, no versions — hold only if no environment can switch them off.
+> Why: the decisions behind the data — every run, full content, no versions — hold only if no environment can sample or hide them.
 
 - `.env.example` of every service lists `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT` and `LANGSMITH_PROJECT=<service>-<env>`.
-- Tracing on, sampling rate `1.0` and no hiding of inputs, outputs or metadata are fixed in code, in `TracingRepository` — never switched by env.
+- Tracing is on unless `LANGSMITH_TRACING` is `false`.
+- Sampling rate `1.0` and no hiding of inputs, outputs or metadata are fixed in code, in `TracingRepository` — never switched by env.
 - No version metadata or tag.
 
 ## Forbidden
@@ -114,7 +115,7 @@ def run_feature(state: dict) -> dict | None:
 - No retry inside one decorated call; no attempt recorded as a run event.
 - No secret, image bytes or base64 passed into or out of a decorated function.
 - No `executor.submit`, queue push or HTTP call to another service of ours that skips its propagation call; no `instrument_app` on an app an outside caller reaches.
-- No `LANGSMITH_TRACING`, `LANGSMITH_TRACING_SAMPLING_RATE` or `LANGSMITH_HIDE_*` in any `.env`, no version metadata.
+- No `LANGSMITH_TRACING_SAMPLING_RATE` or `LANGSMITH_HIDE_*` in any `.env`, no version metadata.
 
 ## REVIEW CHECKLIST
 
@@ -126,4 +127,4 @@ def run_feature(state: dict) -> dict | None:
 - [ ] `run_<agent>` calls `record_agent_outcome` inside its `conversation` block; agent code writes `agent.step`, `agent.route`, `agent.context_truncated` (Section 5)
 - [ ] No secret, image bytes or base64 through a decorated function (Section 6)
 - [ ] Every thread, queue and HTTP call between our services uses its propagation call; `instrument_app` only where no outside caller reaches (Section 7)
-- [ ] `.env.example` carries the three `LANGSMITH_*` connection variables and no tracing, sampling or hiding switch (Section 8)
+- [ ] `.env.example` carries the three `LANGSMITH_*` connection variables and no sampling or hiding switch; tracing is off only when `LANGSMITH_TRACING` is `false` (Section 8)

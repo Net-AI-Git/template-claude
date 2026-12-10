@@ -11,7 +11,7 @@ from langsmith.middleware import TracingMiddleware
 from langsmith.run_helpers import get_current_run_tree, traceable, tracing_context
 from langsmith.run_trees import RunTree, configure
 
-from ..config import PROJECT_NAME
+from ..config import IS_TRACING_ENABLED, PROJECT_NAME
 from ..conts import (AGENT_ATTEMPTS_KEY, AGENT_ERROR_TYPE_KEY, AGENT_FAILED_NODE_KEY, AGENT_STOP_REASON_COMPLETED, AGENT_STOP_REASON_ERROR,
                      AGENT_STOP_REASON_KEY, AGENT_TOOL_ERRORS_KEY, APP_PREFIX, ERROR_TYPE_KEY, REPOSITORY_FAILED_ERROR_TYPE, TELEMETRY_FAILURE_MESSAGE,
                      THREAD_ID_KEY, TOOL_ERROR_STATUS, TOOL_ERROR_TYPE, TRACE_CONTEXT_FIELD)
@@ -23,7 +23,7 @@ AGENT_RUN_FACTS: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar
 class TracingRepository:
 
     client = Client(tracing_sampling_rate=1.0, hide_inputs=False, hide_outputs=False, hide_metadata=False)
-    configure(client=client, enabled=True, project_name=PROJECT_NAME)
+    configure(client=client, enabled=IS_TRACING_ENABLED, project_name=PROJECT_NAME)
 
     @staticmethod
     def trace(function: Callable) -> Callable:
