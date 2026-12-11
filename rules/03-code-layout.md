@@ -51,6 +51,7 @@ paths:
 - **Backend queries** (LangSmith runs) → `observability_repository.py` and nowhere else — one method per question, the filter text defined inside the method body.
 - **Prompts** → the system prompt in `prompts/<feature_name>.yaml`, one file per feature, loaded by `LlmRepository` and nowhere else. What the prompt must contain is [`16-prompts.md`](16-prompts.md); how it is sent and the response read is [`12-repositories.md`](12-repositories.md) Section D.
 - **`<ResponseModel>`** → a class in the shared `schemas/llm_responses.py` only.
+- **Code in a directory the layout tree does not name** → imported by a repository and nowhere else ([`12-repositories.md`](12-repositories.md) Section C).
 - **Constants** → `conts.py` per microservice. Never inline in functions/classes.
 
 ## SECTION 4: ORCHESTRATOR CONTRACT

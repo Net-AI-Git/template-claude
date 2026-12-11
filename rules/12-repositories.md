@@ -35,6 +35,7 @@ themselves.
 ## SECTION C — General (every repository)
 - **Duplication across repositories is correct.** Each owns its own client, engine or session, and the logic lives directly in its methods. Never factor a shared caller, base class or dataclass out of two repositories — simplicity beats DRY at this layer.
 - HTTP calls use `httpx` — `httpx.AsyncClient` in async code. Never `requests` in async code: it blocks every request the service is serving until it returns.
+- A repository may wrap code of its own service root that sits in a directory the layout tree ([`02-service-shape.md`](02-service-shape.md)) does not name, when new code needs that code.
 
 ---
 

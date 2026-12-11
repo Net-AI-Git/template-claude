@@ -76,4 +76,7 @@ A service root also carries its own `CLAUDE.md` — a short identity card the te
 - Code written before this ruleset is migrated when touched: only the code a change touches is brought into compliance in that
   change, creating any template directory the service lacks; the rest of the file stays as it is. New code always complies. No
   repo-wide refactor.
+- Code in a directory the layout tree of [`02-service-shape.md`](02-service-shape.md) does not name is never migrated, even when
+  a change touches it. The change writes its new logic in `src/`, compliant, and the touched file changes only to call that
+  logic — a service entry point or a repository method.
 - When any conflict arises, the stricter, more specific rule wins.

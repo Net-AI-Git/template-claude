@@ -41,5 +41,5 @@ For every task type below, read the listed files **in order** before writing cod
 ## SECTION 3: HARD RULE
 - Never write code without completing the read list above for the matching task type.
 - The read list is completed in this session. A summary returned by a subagent does not complete it — the built-in `Explore` and `Plan` agents skip `CLAUDE.md` and load a path-scoped rule only for a file they open themselves.
-- If a rule file and the existing code disagree → the rule wins in the code the change touches; migrate that code ([`00-overview.md`](00-overview.md) Enforcement). The rest of the file, and untouched files, stay as they are.
+- If a rule file and the existing code disagree → the rule wins in the code the change touches; migrate that code ([`00-overview.md`](00-overview.md) Enforcement), unless it sits in a directory the layout tree does not name. The rest of the file, and untouched files, stay as they are.
 - If the task does not match any row in Section 2 → ask, do not guess.

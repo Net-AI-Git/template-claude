@@ -24,10 +24,11 @@ still match.
 <service root>/                ← the nearest directory above the file that has a Dockerfile
 ├── Dockerfile                 ← image build — 21-docker.md
 ├── .dockerignore              ← 21-docker.md
-├── docker-compose.yaml        ← local run only
 ├── main.py                    ← builds the app — Shape below
 ├── pyproject.toml             ← dependencies, changed only through `uv add` / `uv remove`
 ├── uv.lock                    ← committed; written by uv only
+├── alembic.ini                ← only in a service that owns tables
+├── alembic/versions/          ← one migration per table change
 ├── .env.example               ← every env var the service reads, with placeholder values
 ├── .env                       ← local copy of .env.example — never committed
 ├── .gitignore
@@ -50,6 +51,8 @@ still match.
 
 - A service keeps only the directories and layers it uses: one that never calls a DB or Redis deletes those repositories. A deleted
   layer's rules apply again the moment it is added back.
+- A service that owns tables changes them only through a migration in `alembic/versions/`. When code in a directory the tree
+  does not name keeps ORM models of those tables, the same change updates them to match.
 - Every directory under `src/` is a Python package: it carries an `__init__.py`, and code inside `src/` imports across it with
   relative imports (`from ..schemas.api import Response`).
 - **A file goes where the tree puts it.** When its directory does not exist in this service root yet, create it — under `src/`
@@ -70,6 +73,7 @@ still match.
 
 - No `docs/`, `plans/`, `postman/`, `evaluations/`, `notebooks/`, `scripts/`,
   `tests/tmp/` — those are shared and live under the shared root.
+- No Compose file. One Compose file at the shared root runs every service together, for local development only.
 - No imports from a sibling service. Code two services need lives in a shared library — a directory with `src/` and no `Dockerfile` in it or in any ancestor.
 - `.env` is copied from `.env.example` and filled locally. Never committed.
 - `static/` holds third-party assets kept for offline / air-gapped environments. Replace the whole file

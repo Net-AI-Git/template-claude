@@ -37,6 +37,7 @@ tests/
 - A subdirectory contains everything the test needs: fixtures, scripts, expected outputs, notes. No shared "global" fixtures pool — duplicate small fixtures across tests rather than coupling them.
 - If two tests genuinely share large fixtures, place those fixtures in the owning service's `src/data/` and import — do not invent a top-level `tests/fixtures/` directory.
 - **Every external system is called for real** — the DB, the LLM provider, Redis, the observability backend, filesystem. A test exercises the live path or it does not run.
+- A test that calls a real LLM asserts the shape of the result only — the run's `stop_reason`, a non-empty answer, the checks the answer passed, each enum field holding an allowed value. Answer quality is measured on an evaluation set in `evaluations/`.
 - A test that is no longer relevant is **archived** (move into `tests/_archive/<name>/`), not deleted — historical results matter.
 
 ## Required `README.md` inside each test subdirectory
@@ -52,19 +53,22 @@ Each `<test_name>/README.md` must include:
 
 > Why: a mocked dependency asserts that the mock behaves as written, never that the system does. The
 > failures worth catching — a changed API shape, an expired credential, a model that stopped returning
-> a field — are exactly the ones a mock hides.
+> a field — are exactly the ones a mock hides. An assertion on a model's words fails each time a correct answer is phrased
+> differently, and a suite that goes red for no reason teaches the team to ignore red.
 
 - **No mocks, stubs, fakes, monkeypatching of a client, or recorded/replayed responses — anywhere under `tests/`.** This includes `unittest.mock`, `pytest-mock`, `responses`, `vcrpy` and hand-rolled doubles.
-- No `test_<feature>.py` files at the **top level** of `tests/` — every test belongs inside its own subdirectory.
+- No assertion on the words or phrases of an LLM's answer.
+- No new `test_<feature>.py` file at the **top level** of `tests/` — every test belongs inside its own subdirectory. One that already sits there is never migrated: when the code it tests changes, it is fixed in place or deleted with that code.
 - No imports of test code from production modules under a service's `src/`.
 - No tests that depend on execution order across subdirectories.
 - No `print(...)` left in committed test code — use the framework's reporting.
 
 ## REVIEW CHECKLIST
 
-- [ ] Every test lives in its own subdirectory — nothing at the top level of `tests/` (§Layout, §Forbidden)
+- [ ] Every test lives in its own subdirectory — nothing new at the top level of `tests/` (§Layout, §Forbidden)
 - [ ] Each subdirectory carries a `README.md`, never a `CLAUDE.md` (§Coding Rules)
 - [ ] That `README.md` has all six sections (§Required `README.md`)
 - [ ] Scratch files are flat in the shared root's `tests/tmp/` and nowhere else; no service root has `tests/tmp/` (§Scratch Workspace)
 - [ ] Every external system is called for real — no mock, stub, fake or recorded response anywhere (§Coding Rules, §Forbidden)
+- [ ] A test that calls a real LLM asserts the result's shape, never its words (§Coding Rules, §Forbidden)
 - [ ] No `print(...)` and no order dependency across subdirectories (§Forbidden)
