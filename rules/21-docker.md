@@ -6,7 +6,7 @@ paths:
 
 # Dockerfile — Container Build Standards
 
-> The image every service root ships. Dependencies come from [`CLAUDE.md`](../CLAUDE.md) "Running a service" (`uv`); editing a Docker file needs approval (`permissions.ask`).
+> The image every service root ships. Dependencies come from [`CLAUDE.md`](../CLAUDE.md) "Running a service" (`uv`).
 > **Scope:** how a service root's image is built. How it is deployed — registry, tags, orchestration, health probes — is the pipeline's concern, not this file's.
 
 ## SECTION 1: REPRODUCIBLE BUILD

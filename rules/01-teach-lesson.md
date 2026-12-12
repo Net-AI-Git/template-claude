@@ -25,7 +25,7 @@ For every task type below, read the listed files **in order** before writing cod
 - **DB connection / new DB method** → `src/repositories/db_repository.py` → [`03-code-layout.md`](03-code-layout.md) Section 3 (SQL placement) → [`12-repositories.md`](12-repositories.md) Section A. If the service deleted that layer from the template, ask before recreating it.
 - **Observability event** → [`06-observability.md`](06-observability.md) → [`05-error-and-logging.md`](05-error-and-logging.md) → `src/repositories/observability_repository.py` → [`12-repositories.md`](12-repositories.md) Section E.
 - **Monitor query** → [`03-code-layout.md`](03-code-layout.md) Section 3 (query placement) → [`12-repositories.md`](12-repositories.md) Section E → [`05-error-and-logging.md`](05-error-and-logging.md).
-- **Dockerfile / container build** → approval first (`permissions.ask`) → [`21-docker.md`](21-docker.md).
+- **Dockerfile / container build** → [`21-docker.md`](21-docker.md).
 - **GPT / LLM repository** → [`03-code-layout.md`](03-code-layout.md) Section 3 (prompts, response models) → [`12-repositories.md`](12-repositories.md) Sections B and D → [`16-prompts.md`](16-prompts.md). If the service deleted that layer from the template, ask before recreating it.
 - **Pydantic schema** → [`03-code-layout.md`](03-code-layout.md) Sections 1, 3 → [`14-schemas.md`](14-schemas.md).
 - **Cross-cutting module (`config.py`, `conts.py`, `dependencies.py`)** → [`10-src-package.md`](10-src-package.md).

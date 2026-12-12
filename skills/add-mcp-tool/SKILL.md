@@ -109,7 +109,7 @@ The changed file paths and the Step 7 output verbatim. Nothing else.
 - NEVER put business logic, a `try/except`, or a second service call in a handler.
 - NEVER create a second `MCPServer`, a hand-written JSON schema, or an SSE or stdio transport.
 - NEVER return a success-shaped result on failure — the entry point raises `ToolError`.
-- NEVER edit `.env`, a dependency manifest, or a Docker file.
+- NEVER edit `.env` or a dependency manifest.
 - NEVER report the tool as registered without the Step 7 output.
 
 ## When to Ask Instead of Acting

@@ -13,10 +13,6 @@
     "ask": [
       "Edit(**/src/repositories/observability_repository.py)",
       "Edit(**/src/repositories/tracing_repository.py)",
-      "Edit(**/Dockerfile*)",
-      "Edit(**/docker-compose.yaml)",
-      "Edit(**/docker-compose.yml)",
-      "Edit(**/.dockerignore)",
       "Edit(**/pyproject.toml)",
       "Edit(**/uv.lock)",
       "Bash(uv add *)",
