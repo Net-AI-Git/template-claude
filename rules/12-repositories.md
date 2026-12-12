@@ -54,7 +54,7 @@ themselves.
   ```python
   messages=[
       {"role": "system", "content": [{"type": "text", "text": "...prompt text..."}]},
-      {"role": "user",   "content": [{"type": "text", "text": f"PROVIDED_OBJECT:\n{user_input}"}]},
+      {"role": "user",   "content": [{"type": "text", "text": f"<provided_object>\n{user_input}\n</provided_object>"}]},
   ]
   ```
 - Never use the shorthand `"content": "string"` form.

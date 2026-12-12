@@ -26,7 +26,10 @@ def find_items(state: ExampleAgentState, runtime: Runtime[ExampleAgentContext]) 
 def answer_question(state: ExampleAgentState, runtime: Runtime[ExampleAgentContext]) -> dict:
     update = {"failed_node": "answer_question", "attempt": state["attempt"] + 1}
     try:
-        user_content = [{"type": "text", "text": f"QUESTION: {state['question']}"}, {"type": "text", "text": f"ITEM_IDS: {state['found_item_ids']}"}]
+        user_content = [
+            {"type": "text", "text": f"<question>\n{state['question']}\n</question>"},
+            {"type": "text", "text": f"<item_ids>\n{state['found_item_ids']}\n</item_ids>"},
+        ]
         example_answer = LlmRepository.run_prompt("example_agent_answer", user_content, ExampleAnswer, state)
         if example_answer is not None:
             update = {"answer": example_answer.answer, "failed_node": None, "attempt": 0}
