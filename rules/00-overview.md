@@ -12,8 +12,8 @@
 6. [`06-observability.md`](06-observability.md) — Phase 4: how code calls `ObservabilityRepository` — decorator, errors, filterable facts, context propagation, configuration. Apply when **writing or hardening any function**.
 
 Actions requiring explicit approval — `observability_repository.py`, `tracing_repository.py`,
-`pyproject.toml` / `uv.lock` and `uv add` / `uv remove`, deleting files, and git commands that change history (commit, push, reset,
-clean, restore) — are enforced by `permissions.ask` in `.claude/settings.json`; `pip install` is blocked by `permissions.deny`.
+`pyproject.toml` / `uv.lock`, and git commands that change history (push, reset,
+clean, restore) — are enforced by `permissions.ask` in `.claude/settings.json`.
 How a Docker file is written is [`21-docker.md`](21-docker.md).
 
 ## Vocabulary — resolved by structure, never by name
