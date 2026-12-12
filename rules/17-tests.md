@@ -15,6 +15,7 @@ Workspace for **named test scenarios / experiments**. Every distinct task that h
 ```
 tests/
 ├── tmp/                          ← shared root only — scratch workspace for ad-hoc model experiments (throwaway)
+├── conftest.py                   ← service root only — turns LangSmith off outside CI (§Coding Rules)
 ├── <test_name>/                  ← one directory per scenario, snake_case
 │   ├── README.md                 ← describes this specific test (REQUIRED)
 │   ├── inputs/                   ← fixtures consumed by the test
@@ -36,7 +37,7 @@ tests/
 - **Each test subdirectory contains a `README.md`** — never a `CLAUDE.md`.
 - A subdirectory contains everything the test needs: fixtures, scripts, expected outputs, notes. No shared "global" fixtures pool — duplicate small fixtures across tests rather than coupling them.
 - If two tests genuinely share large fixtures, place those fixtures in the owning service's `src/data/` and import — do not invent a top-level `tests/fixtures/` directory.
-- **Every external system is called for real** — the DB, the LLM provider, Redis, the observability backend, filesystem. A test exercises the live path or it does not run.
+- **Every external system is called for real** — the DB, the LLM provider, Redis, the observability backend, filesystem. A test exercises the live path or it does not run. The one exception: when `CI` is not set, `tests/conftest.py` sets `LANGSMITH_TRACING` to `false` before anything imports `src`, so a local run sends nothing to LangSmith; CI keeps the LangSmith settings its jobs give.
 - A test that calls a real LLM asserts the shape of the result only — the run's `stop_reason`, a non-empty answer, the checks the answer passed, each enum field holding an allowed value. Answer quality is measured on an evaluation set in `evaluations/`.
 - A test that is no longer relevant is **archived** (move into `tests/_archive/<name>/`), not deleted — historical results matter.
 
@@ -69,6 +70,6 @@ Each `<test_name>/README.md` must include:
 - [ ] Each subdirectory carries a `README.md`, never a `CLAUDE.md` (§Coding Rules)
 - [ ] That `README.md` has all six sections (§Required `README.md`)
 - [ ] Scratch files are flat in the shared root's `tests/tmp/` and nowhere else; no service root has `tests/tmp/` (§Scratch Workspace)
-- [ ] Every external system is called for real — no mock, stub, fake or recorded response anywhere (§Coding Rules, §Forbidden)
+- [ ] Every external system is called for real — no mock, stub, fake or recorded response anywhere; only LangSmith is off, and only outside CI, through `tests/conftest.py` (§Coding Rules, §Forbidden)
 - [ ] A test that calls a real LLM asserts the result's shape, never its words (§Coding Rules, §Forbidden)
 - [ ] No `print(...)` and no order dependency across subdirectories (§Forbidden)
