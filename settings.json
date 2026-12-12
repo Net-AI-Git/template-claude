@@ -45,9 +45,9 @@
       "Bash(pip3 install *)",
       "Bash(python -m pip install *)",
       "Bash(python3 -m pip install *)",
-      "Edit(**/templates/deployment.yaml)",
-      "Edit(**/templates/ingress.yaml)",
-      "Edit(**/templates/service.yaml)"
+      "Edit(**/templates/python.yaml)",
+      "Edit(**/templates/web.yaml)",
+      "Edit(**/templates/services.yaml)"
     ]
   },
   "hooks": {
