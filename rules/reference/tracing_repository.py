@@ -38,9 +38,10 @@ class TracingRepository:
             LOGGER.warning(TELEMETRY_FAILURE_MESSAGE, exc_info=True)
 
     @staticmethod
-    def mark_run_error(run: RunTree, error_type: str, error_text: str) -> None:
-        run.error = error_text
-        run.add_metadata({ERROR_TYPE_KEY: error_type})
+    def mark_run_error(run: RunTree | None, error_type: str, error_text: str) -> None:
+        if run:
+            run.error = error_text
+            run.add_metadata({ERROR_TYPE_KEY: error_type})
         AGENT_RUN_FACTS.get({})[AGENT_ERROR_TYPE_KEY] = error_type
 
     @staticmethod
@@ -52,7 +53,9 @@ class TracingRepository:
     @staticmethod
     def set_attributes(attributes: dict[str, Any]) -> None:
         try:
-            get_current_run_tree().add_metadata({f"{APP_PREFIX}.{key}": value for key, value in attributes.items()})
+            current_run = get_current_run_tree()
+            if current_run:
+                current_run.add_metadata({f"{APP_PREFIX}.{key}": value for key, value in attributes.items()})
         except Exception:
             LOGGER.warning(TELEMETRY_FAILURE_MESSAGE, exc_info=True)
 
@@ -60,13 +63,15 @@ class TracingRepository:
     @contextmanager
     def conversation(conversation_id: str) -> Generator[None]:
         agent_run = get_current_run_tree()
-        agent_run.add_metadata({THREAD_ID_KEY: conversation_id})
+        if agent_run:
+            agent_run.add_metadata({THREAD_ID_KEY: conversation_id})
         token = AGENT_RUN_FACTS.set({AGENT_STOP_REASON_KEY: AGENT_STOP_REASON_ERROR, AGENT_TOOL_ERRORS_KEY: 0})
         try:
             with tracing_context(metadata={THREAD_ID_KEY: conversation_id}):
                 yield
         finally:
-            TracingRepository.write_agent_outcome(agent_run)
+            if agent_run:
+                TracingRepository.write_agent_outcome(agent_run)
             AGENT_RUN_FACTS.reset(token)
 
     @staticmethod
@@ -109,7 +114,8 @@ class TracingRepository:
 
     @staticmethod
     def trace_headers() -> dict[str, str]:
-        return get_current_run_tree().to_headers()
+        current_run = get_current_run_tree()
+        return current_run.to_headers() if current_run else {}
 
     @staticmethod
     def inject_trace_context(message: dict[str, Any]) -> dict[str, Any]:
