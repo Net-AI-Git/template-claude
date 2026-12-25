@@ -16,7 +16,7 @@ Compare the members with ListAgents. `<command> roster` lists them as they are n
 - Another member of a role that exists: ask the user first, and name the task that waits and the members that are busy. The name gets the next number, such as `AI Engineer 2`.
 
 ### Step 2: open
-Tell the user to stay in this window until you are done, then run it as one plain command, in the background: nine members take about five minutes, one tab after the other.
+Tell the user to stay in this window until you are done, then run it as one plain command, in the background: a whole team takes about five minutes, one tab after the other.
 
 ```bash
 <command> open                             # creates every role that is not in the team yet

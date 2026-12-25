@@ -5,8 +5,8 @@ A team of permanent chats for one project. Each chat has one role, and Team Lead
 ## Use it in another project
 1. Copy this whole folder and the `memory` folder to `.claude/skills/` in the other project.
 2. Open the project and approve the trust question if it appears. Then open a **new** chat.
-3. Write as its first message: `Team role: Team Lead`, and in the next line, in your own language, that it should set up the team. All ten chats will write to you in that language.
-4. Team Lead opens the other nine as tabs, one after the other, in about five minutes. Stay in this window meanwhile, because the tabs open in the window that was used last. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
+3. Write as its first message: `Team role: Team Lead`, and in the next line, in your own language, that it should set up the team. Every chat will write to you in that language.
+4. Team Lead opens the others as tabs, one after the other, in about five minutes. Stay in this window meanwhile, because the tabs open in the window that was used last. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
 5. To see them as one group: in the session list, hold Ctrl (Cmd on a Mac) and click each of them, right-click, and choose the new group. Once is enough. No command does this from outside.
 
 From then on, talk to Team Lead. You can enter any other chat and talk to it too.
@@ -14,7 +14,9 @@ From then on, talk to Team Lead. You can enter any other chat and talk to it too
 Do not copy `_memory/` or the plans folder. They belong to the project they were made in.
 
 ## The roles
-Team Lead, AI Researcher, Software Architect, AI Engineer, AgentOps, Product Manager, Project Manager, QA, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
+Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, QA, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
+
+Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. A week after its last review, Team Lead sends it a new one the next time that chat is opened.
 
 ## What is enforced, and what is only asked
 | Enforced by a hook | Written in the role |
@@ -33,7 +35,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `agents/` | `team:qa` and `team:customer`, which start every check from nothing |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats |
+| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `harness-review.txt`: the last harness review |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, and `team language <language>` changes the language of the chats.
 

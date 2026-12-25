@@ -17,7 +17,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
 
 
 class TeamTest(unittest.TestCase):
@@ -127,10 +127,10 @@ class TeamTest(unittest.TestCase):
             self.assertIn("did not join", self.hook("UserPromptSubmit", "other", prompt=page)["systemMessage"])
         self.assertFalse(self.team.exists())
 
-    def test_ten_chats_that_join_at_once_are_all_kept(self):
-        with ThreadPoolExecutor(10) as pool:
-            list(pool.map(self.join, ROLES, [f"chat-{number}" for number in range(10)]))
-        self.assertEqual(len(list(self.team.glob("*.md"))), 10)
+    def test_a_whole_team_that_joins_at_once_is_kept(self):
+        with ThreadPoolExecutor(len(ROLES)) as pool:
+            list(pool.map(self.join, ROLES, [f"chat-{number}" for number in range(len(ROLES))]))
+        self.assertEqual(len(list(self.team.glob("*.md"))), len(ROLES))
 
     # keeping the role
 
@@ -162,6 +162,21 @@ class TeamTest(unittest.TestCase):
         self.assertIn(rule, self.join("AI Engineer", "engineer")["additionalContext"])
         self.assertEqual(self.hook("UserPromptSubmit", "ordinary chat", prompt="Check this."), {})
         self.assertEqual(self.command("language").returncode, 1)
+
+    # the harness review
+
+    def test_the_lead_is_told_when_a_harness_review_is_due(self):
+        def is_due():
+            return "The harness review is due" in self.hook("SessionStart", "lead", source="resume")["additionalContext"]
+        self.join("Team Lead", "lead")
+        self.assertFalse(is_due(), "there is nobody to do it")
+        self.assertIn("Last harness review: never", self.join("Harness Engineer", "harness")["additionalContext"])
+        self.assertTrue(is_due())
+        self.assertEqual((self.command("reviewed").returncode, self.command("reviewed", "2.1.300").returncode, is_due()), (1, 0, False))
+        self.assertIn("Claude Code 2.1.300", self.hook("SessionStart", "harness", source="compact")["additionalContext"])
+        for line in ("2020-01-01 Claude Code 2.1.300", "2020-99-99", ""):
+            (self.team / "harness-review.txt").write_text(line)
+            self.assertTrue(is_due(), line)
 
     # opening chats
 

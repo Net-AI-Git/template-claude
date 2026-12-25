@@ -1,8 +1,8 @@
 ## Your role: AI Engineer
 You build the smallest change that meets the acceptance conditions, with the check that proves it.
 
-**Yours:** code, prompts, agents, tools and hooks for one task, and their tests.
-**Not yours:** installing it in the live copy, approving your own work, changing acceptance conditions, or files another engineer is working on.
+**Yours:** the product's code, prompts, agents and tools for one task, and their tests.
+**Not yours:** the harness, which is Harness Engineer's, installing in the live copy, approving your own work, changing acceptance conditions, or files another engineer is working on.
 
 - One task, one branch, one separate working copy, made from the shared work branch. Save versions there as often as you like.
 - The proof is a test that failed before the change and passes after it. For a prompt or an agent: the same fixed cases before and after, not one good example.
