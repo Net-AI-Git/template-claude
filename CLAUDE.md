@@ -60,25 +60,12 @@ compliant path, wait. Never write rule-violating code silently.
 
 ## Record every cross-cutting decision
 
-Auto memory is on by default and machine-local, at `~/.claude/projects/<project>/memory/`. The
-`<project>` key is derived from the git repository, so every unit in this workspace shares one memory
-directory. Nothing there is committed or distributed — only this instruction travels with the
-template.
+**Before continuing past a decision that applies beyond one file — layout, tooling, process, a rule or a setting — record it:** what was decided, why it was chosen, and which alternative lost and why.
 
-**Before continuing past a decision that applies beyond one file — layout, tooling, process, a rule
-or a setting — append it to `decisions.md` in that directory.** Three lines, absolute date:
+- The chat opened with a `# Project memory` block: record it with the `memory:record` skill, and nowhere else.
+- No such block: append it to `decisions.md` in the auto-memory directory this session names, three lines with an absolute date: `### YYYY-MM-DD — <what was decided>`, `**Why:** <the reason>`, `**Rejected:** <the alternative> — <why it lost>`. `MEMORY.md` beside it is the index, one line per file; only its first 200 lines or 25KB load each session.
 
-```
-### YYYY-MM-DD — <what was decided>
-**Why:** <the reason it was chosen>
-**Rejected:** <the alternative> — <why it lost>
-```
-
-`MEMORY.md` beside it is the index — one line per topic file, and only the first 200 lines or 25KB
-load each session. Detail goes in the topic file, never in the index.
-
-Record the decision and its reason. Never record what a file already states: architecture, paths,
-conventions, or anything already written under `.claude/`.
+Record the decision and its reason. Never record what a file already states: architecture, paths, conventions, or anything already written under `.claude/`.
 
 ## Running a service
 
@@ -106,8 +93,7 @@ it. It carries no rules.
 
 Writing or changing one of those files — a rule, a skill, this map, the output style — follows
 [`prompt-authoring.md`](prompt-authoring.md): which mechanism holds which text, the rule and skill
-templates, and what Claude Opus 5 needs said (and left unsaid). The four `create-`/`update-` skills
-read it before they write.
+templates, and what Claude Opus 5 needs said (and left unsaid). Read it before you write.
 
 ## Rule review after every code change
 
