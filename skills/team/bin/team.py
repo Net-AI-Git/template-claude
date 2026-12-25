@@ -12,6 +12,7 @@ import sys
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -29,7 +30,9 @@ except Exception as error:  # also a damaged copy, such as a syntax error
     sys.exit(0)
 
 LEAD = "Team Lead"
-ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
+HARNESS = "Harness Engineer"
+REVIEW_DAYS = 7
+ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = (f"Only {LEAD} asks the user. Send the question to the chat named {LEAD} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{lead} manages and does not carry out the work, so this change goes to a worker. {lead} writes files only under {places}."
@@ -95,11 +98,30 @@ def save_member(root: Path, name: str, session: str) -> None:
     mem.replace_file(member_file(root, name), mem.with_header(fields, f"# {name}"))
 
 
-def chat_language(root: Path) -> str:
+def read_line(root: Path, name: str) -> str:
     try:
-        return mem.one_line(mem.read_file(team_folder(root) / "language.txt"), 40)
-    except (OSError, ValueError, mem.MemError):  # not set, or saved in another encoding: the lead is told to set it
+        return mem.one_line(mem.read_file(team_folder(root) / name), 40)
+    except (OSError, ValueError, mem.MemError):  # not there, or saved in another encoding
         return ""
+
+
+def write_line(root: Path, name: str, line: str) -> None:
+    mem.create_folder(root / mem.FOLDER)
+    team_folder(root).mkdir(parents=True, exist_ok=True)
+    mem.replace_file(team_folder(root) / name, line + "\n")
+
+
+def last_review(root: Path) -> tuple:
+    """The last harness review, and whether the next one is due."""
+    line = read_line(root, "harness-review.txt")
+    try:
+        return line, (mem.now().date() - date.fromisoformat(line[:10])).days >= REVIEW_DAYS
+    except ValueError:
+        return "never", True
+
+
+def chat_language(root: Path) -> str:
+    return read_line(root, "language.txt")  # when it is empty, the lead is told to set it
 
 
 def language_text(root: Path) -> str:
@@ -131,6 +153,11 @@ def role_text(root: Path, name: str) -> str:
         if not chat_language(root):
             texts.append(f"The language of the chats is not set yet. Before you write anything, run `{TEAM_COMMAND} language <language>` with the language "
                          "the user writes in, or the one their own instructions name.")
+    review, is_due = last_review(root)
+    if role == LEAD and is_due and any(split_name(member["name"])[0] == HARNESS for member in members(root)):
+        texts.append(f"The harness review is due (last one: {review}). Send {HARNESS} the message: Do a harness review. The user approved it as a standing task.")
+    if role == HARNESS:
+        texts.append(f"Last harness review: {review}\nCommand: {TEAM_COMMAND}")
     return "\n\n".join(filter(None, texts))
 
 
@@ -233,10 +260,17 @@ def command_language(root: Path, words: list) -> int:
     language = mem.one_line(" ".join(words), 40)
     if not language:
         raise mem.MemError("name the language, such as: team language English")
-    mem.create_folder(root / mem.FOLDER)
-    team_folder(root).mkdir(parents=True, exist_ok=True)
-    mem.replace_file(team_folder(root) / "language.txt", language + "\n")
+    write_line(root, "language.txt", language)
     print(f"Every chat of the team writes in {language} from its next message on, this one too.")
+    return 0
+
+
+def command_reviewed(root: Path, words: list) -> int:
+    version = " ".join(words)
+    if not re.fullmatch(r"\d+(\.\d+)+", version):
+        raise mem.MemError("name the version of Claude Code that was reviewed, such as: team reviewed 2.1.0")
+    write_line(root, "harness-review.txt", f"{mem.now():%Y-%m-%d} Claude Code {version}")
+    print(f"Recorded. The next harness review is due in {REVIEW_DAYS} days.")
     return 0
 
 
@@ -322,7 +356,7 @@ def main() -> int:
     if sys.argv[1:] == ["roster"]:
         print(roster(mem.find_root(Path.cwd())))
         return 0
-    command = {"open": command_open, "language": command_language}.get(" ".join(sys.argv[1:2]))
+    command = {"open": command_open, "language": command_language, "reviewed": command_reviewed}.get(" ".join(sys.argv[1:2]))
     if command:
         try:
             root = mem.find_root(Path.cwd())
@@ -332,7 +366,7 @@ def main() -> int:
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team language <language> | team open [member ...]', file=sys.stderr)
+    print('usage: team roster | team language <language> | team reviewed <version> | team open [member ...]', file=sys.stderr)
     return 1
 
 

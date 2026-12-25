@@ -9,13 +9,13 @@ description: Takes one task through the team, from the need to a merged, tagged 
 The shortest safe way from a need to a checked result. The task document in the plans folder holds the state, so that any chat can continue from it.
 
 ## Order of work
-Skip every step the task does not need, and say which. A small, clear change that can be undone needs an engineer and QA only: the user's request is the approval, and you write the task document yourself in a few lines.
+Skip every step the task does not need, and say which. A small, clear change that can be undone needs one engineer and QA only: the user's request is the approval, and you write the task document yourself in a few lines.
 
 1. **Need.** Product Manager writes the task document: what is needed and why, what is out of scope, acceptance conditions. When the result goes to a real recipient, Customer answers from the card first.
    **Gate:** bring it to the user in a few lines: what is needed, what will not be done, when it is done, and what is only assumed. No work before they approve. A later change to the page goes back to them, and so does new scope that a check brings up.
 2. **Facts**, only when one is missing: AI Researcher.
 3. **Structure**, only when the change touches it: Software Architect.
-4. **Build:** AI Engineer, on a branch in a separate working copy. Two engineers work at once only on different files.
+4. **Build:** AI Engineer, on a branch in a separate working copy. A change to the harness (instructions, rules, skills, agents, hooks, settings) goes to Harness Engineer, who is also asked before one is planned. Two engineers work at once only on different files.
 5. **Check:** QA against the conditions. Customer after it, when there is a real recipient.
 6. **Merge and tag:** see below.
 7. **Install and record:** AgentOps installs. Memory and Docs makes sure that the records are complete.
