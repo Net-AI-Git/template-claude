@@ -23,6 +23,7 @@ SHOWN_ITEMS = 10
 CARD_CHARS = 1500
 START_TEXT_CHARS = 8000
 INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000
+SYNC_LOCK_SECONDS = 600  # a sync that broke off must not stop the next ones for good
 
 
 class MemError(Exception):
@@ -214,18 +215,250 @@ def plans_dir(root: Path) -> Path:
     return root / "plans"
 
 
+def read_task(path: Path) -> dict:
+    task = parse(path)
+    return {**task, "state": re.sub(r"[\s_-]+", " ", task.get("state", "").lower())}
+
+
 def tasks(root: Path) -> list:
-    found = [task for task in (parse(path) for path in sorted(plans_dir(root).glob("*.md"))) if task.get("state")]
-    return [{**task, "state": re.sub(r"[\s_-]+", " ", task["state"].lower())} for task in found]
+    return [task for task in map(read_task, sorted(plans_dir(root).glob("*.md"))) if task["state"]]
 
 
-def new_task(root: Path, title: str, body: str) -> Path:
+def has_place(task: dict) -> bool:
+    return bool(re.fullmatch(r"[0-9]+", task.get("order", "")))
+
+
+def queue(everything: list) -> list:
+    """The open tasks, the next one first. A task without a place comes after those that have one, by state and then by age."""
+    found = [task for task in everything if task["state"] in OPEN_TASK_STATES]
+    return sorted(found, key=lambda task: (not has_place(task), int(task["order"]) if has_place(task) else OPEN_TASK_STATES.index(task["state"]), task.get("created", "")))
+
+
+def queue_lines(everything: list) -> tuple:
+    """The open tasks with their place, and the approved one that comes next."""
+    waiting = queue(everything)
+    upcoming = next((task for task in waiting if task["state"] == "approved"), None)
+    return ([f"{place}. {task_line(task, everything)}" for place, task in enumerate(waiting, 1)],
+            [f"Next: {one_line(upcoming['title'])} ({one_line(upcoming['path'].name, 80)})"] if upcoming else [])
+
+
+def issue_number(task: dict) -> str:
+    found = re.search(r"/issues/(\d+)$", task.get("issue", ""))
+    return found.group(1) if found else ""
+
+
+def followed(task: dict, everything: list) -> list:
+    """The documents this task continues: those in its line "Follows:", and those whose Issue its text mentions."""
+    names = re.findall(r"[^\s(),`]+\.md", " ".join(re.findall(r"^Follows:(.*)$", task["body"], flags=re.MULTILINE)))
+    numbers = re.findall(r"(?<![\w&/#])#(\d+)\b", task["body"])
+    return list(dict.fromkeys([*names, *(other["path"].name for other in everything if issue_number(other) in numbers and other["path"] != task["path"])]))
+
+
+def tie(root: Path, names: list) -> str:
+    """The line that ties a new task to the ones it continues."""
+    earlier = [find_task(root, name) for name in names]
+    return "Follows: " + ", ".join(f"#{issue_number(task)} ({task['path'].name})" if issue_number(task) else task["path"].name for task in earlier)
+
+
+def task_line(task: dict, everything: list) -> str:
+    ties = ", ".join(followed(task, everything))
+    return f"{task['state']}: {one_line(task['title'])} ({one_line(task['path'].name, 80)}{f', follows {one_line(ties)}' if ties else ''})"
+
+
+def find_task(root: Path, name: str) -> dict:
+    wanted, found = name.strip().lstrip("#").lower(), tasks(root)
+    for fits in (lambda task: wanted in (task["path"].name.lower(), task["path"].stem.lower(), task["title"].lower(), issue_number(task)),
+                 lambda task: task["path"].stem.lower().startswith(wanted)):
+        fitting = [task for task in found if fits(task)]
+        if len(fitting) == 1:
+            return fitting[0]
+        if fitting:
+            raise MemError(f"more than one task fits {name}: {', '.join(task['path'].name for task in fitting)}")
+    raise MemError(f"no task document in {plans_dir(root).as_posix()} fits {name}")
+
+
+def change_document(path: Path, body: str = "", **fields: str) -> None:
+    """Changes single lines of the header, and the body when one is given."""
+    text = read_file(path)
+    start, header, old_body = text.split("---\n", 2)
+    for key, value in fields.items():
+        line = f"{key}: {value}\n"
+        header, count = re.subn(rf"^{key}:.*\n", lambda _: line, header, count=1, flags=re.MULTILINE)
+        header += "" if count else line
+    changed = f"{start}---\n{header}---\n{body or old_body}"
+    if changed != text:
+        replace_file(path, changed)
+
+
+def new_task(root: Path, title: str, body: str, **fields: str) -> Path:
     folder = plans_dir(root)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{slug(title)}.md"
-    if not write_once(path, with_header({"state": "idea", "created": f"{now():%Y-%m-%d}"}, f"# {' '.join(title.split())}\n{body.strip()}")):
+    if path.exists() and fields.get("issue"):  # two Issues may have one title
+        path = folder / f"{slug(title)}-{issue_number(fields)}.md"
+    if not write_once(path, with_header({"state": "idea", "created": f"{now():%Y-%m-%d}", **fields}, f"# {' '.join(title.split())}\n{body.strip()}")):
         raise MemError(f"a task with this name exists: {path.as_posix()}")
     return path
+
+
+# --- tasks and their GitHub Issues. Each document keeps, in `synced:`, what both sides last agreed on ---
+
+def github():
+    folder = str(PLUGIN / "bin")
+    if folder not in sys.path:  # python -I leaves it out
+        sys.path.insert(0, folder)
+    sys.dont_write_bytecode = True
+    import issues
+    return issues
+
+
+def split_body(task: dict) -> tuple:
+    """What stands before the title, the title, and the text after it."""
+    body = task["body"]
+    found = re.search(r"^# (.+)$", body, flags=re.MULTILINE)
+    return (body[:found.start()], " ".join(found.group(1).split()), body[found.end():].strip()) if found else ("", task["title"], body.strip())
+
+
+def side_of(task: dict) -> dict:
+    _, title, text = split_body(task)
+    return {"title": title, "text": text, "state": task["state"]}
+
+
+def agreed_with(task: dict) -> dict:
+    values = task.get("synced", "").split(" ", 2)
+    return {part: "" if value == "-" else value for part, value in zip(("title", "text", "state"), values)} if len(values) == 3 else {}
+
+
+def synced_line(agreed: dict) -> str:
+    return " ".join(agreed.get(part) or "-" for part in ("title", "text", "state"))
+
+
+def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> list:
+    """Brings these tasks in line with their Issues, or without names all of them, and takes in new Issues. Returns what happened, a line for each."""
+    issues, lock = github(), root / FOLDER / "local" / "sync.lock"
+    if not take_lock(lock):
+        return ["GitHub: another sync is running. The documents are saved, and the next sync takes them"]
+    try:
+        repository = issues.origin(root)
+        found = {} if names else issues.fetch_all(root, repository)
+        lines = [] if names else take_new_issues(root, repository, found)
+        everything = tasks(root)
+        shared = shared_issues(everything, repository)
+        lines += [f"To settle: {' and '.join(paths)} name the same Issue, {number}. Neither was synced" for number, paths in shared.items()]
+        for task in everything:
+            if number_in(repository, task) not in shared and (not names or task["path"].name in names):
+                lines += sync_task(root, repository, task["path"], found, is_settled)
+                lines += [] if names else merged_and_open(root, task)
+        return lines
+    except issues.GitHubError as error:
+        return [f"GitHub: nothing was synced: {error}. The documents are saved"]
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def take_lock(lock: Path) -> bool:
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if time.time() - lock.stat().st_mtime > SYNC_LOCK_SECONDS:
+            lock.unlink()
+    except FileNotFoundError:
+        pass
+    try:
+        return write_once(lock, "")
+    except PermissionError:  # Windows, while the other sync removes it
+        return False
+
+
+def number_in(repository: dict, task: dict) -> str:
+    """The number of the task's Issue, when it is one of this repository."""
+    return issue_number(task) if task.get("issue", "").lower().startswith(f"{repository['url']}/issues/".lower()) else ""
+
+
+def shared_issues(everything: list, repository: dict) -> dict:
+    found = {}
+    for task in everything:
+        found.setdefault(number_in(repository, task), []).append(task["path"].name)
+    return {number: names for number, names in found.items() if number and len(names) > 1}
+
+
+def take_new_issues(root: Path, repository: dict, found: dict) -> list:
+    issues, everything, lines = github(), tasks(root), []
+    known = {number_in(repository, task) for task in everything}
+    for number in sorted(set(found) - known, key=int):
+        issue = found[number]
+        if issue["state"] == "closed" or issue["author_association"] not in issues.TRUSTED:
+            continue
+        side = issues.side_of(issue, "", TASK_STATES)
+        side["state"] = side["state"] or "idea"
+        path = new_task(root, side["title"], side["text"], state=side["state"], issue=issue["url"], synced=synced_line(issues.fingerprint(side)))
+        lines.append(f"New from GitHub: {task_line(read_task(path), everything)}")
+    return lines
+
+
+def sync_task(root: Path, repository: dict, path: Path, found: dict, is_settled: bool) -> list:
+    issues, task = github(), read_task(path)
+    title, number = one_line(task["title"]), number_in(repository, task)
+    if task["state"] not in TASK_STATES or not task.get("issue") and task["state"] in issues.CLOSED:
+        return []
+    if task.get("issue") and not number:
+        return [f"To settle: {title}: {task['issue']} is not an Issue of {repository['url']}"]
+    try:
+        if not number:
+            document = side_of(task)
+            url = issues.open_issue(root, repository, document)
+            change_document(path, issue=url, synced=synced_line(issues.fingerprint(document)))
+            return [f"Issue opened: {title}: {url}"]
+        if number in found and is_in_line(task, found[number]):
+            return []
+        return bring_in_line(root, repository, path, issues.fetch(root, repository, number), is_settled)
+    except issues.GitHubError as error:
+        return [f"GitHub: {title} was not synced: {error}. The document is saved"]
+
+
+def is_in_line(task: dict, issue: dict) -> bool:
+    issues, agreed = github(), agreed_with(task)
+    return issues.fingerprint(side_of(task)) == issues.fingerprint(issues.side_of(issue, agreed.get("state", ""), TASK_STATES)) == agreed
+
+
+def bring_in_line(root: Path, repository: dict, path: Path, issue: dict, is_settled: bool) -> list:
+    """Compares the two as they are now. GitHub is written first: when that fails, the document still holds what was agreed before."""
+    issues, task = github(), read_task(path)
+    title, agreed, document = one_line(task["title"]), agreed_with(task), side_of(task)
+    theirs = issues.side_of(issue, agreed.get("state", ""), TASK_STATES)
+    take, send, both = issues.compare(issues.fingerprint(document), issues.fingerprint(theirs), agreed)
+    if is_settled:
+        send, both = [*send, *both], []
+    result = {**document, **{part: theirs[part] for part in take}}
+    issues.change_issue(root, repository, issue, {part: document[part] for part in send}, "" if "state" in both else result["state"], TASK_STATES)
+    late = write_back(path, document, {part: theirs[part] for part in take}, {part: value for part, value in issues.fingerprint(result).items() if part not in both})
+    changes = {part: f"state, {document['state']} -> {result['state']}" if part == "state" else part for part in take if part not in late}
+    lines = [f"Taken from GitHub: {title}: {', '.join(changes.values())}"] if changes else []
+    lines += [f"Sent to GitHub: {title}: {', '.join(send)}"] if send else []
+    lines += [f"Left for the next sync: {title}: {', '.join(late)} changed in the document a moment ago"] if late else []
+    lines += [f"To settle: {title}: {' and '.join(both)} changed in the document and on GitHub, and neither was written. "
+              f"Read the Issue (gh issue view {task['issue']}), merge it into the document, then: sync {path.name} --settled"] if both else []
+    return lines
+
+
+def write_back(path: Path, compared: dict, taken: dict, agreed: dict) -> list:
+    """Writes the parts taken from GitHub, and what both sides agree on now. A part that another chat changed since the comparison stays, and is returned."""
+    task = read_task(path)
+    current = side_of(task)
+    late = [part for part in taken if current[part] != compared[part]]
+    new = {**current, **{part: value for part, value in taken.items() if part not in late}}
+    body = f"{split_body(task)[0]}# {new['title']}\n{new['text']}\n" if new["title"] != current["title"] or new["text"] != current["text"] else ""
+    fields = {"state": new["state"]} if new["state"] != current["state"] else {}
+    change_document(path, body, **fields, synced=synced_line({**agreed_with(task), **{part: value for part, value in agreed.items() if part not in late}}))
+    return late
+
+
+def merged_and_open(root: Path, task: dict) -> list:
+    if task["state"] not in OPEN_TASK_STATES or not task.get("pr"):
+        return []
+    try:
+        return [f"Merged and still open: {one_line(task['title'])}: {task['pr']}"] if github().is_merged(root, task["pr"]) else []
+    except github().GitHubError as error:
+        return [f"GitHub: {one_line(task['title'])}: its pull request was not read: {error}"]
 
 
 # --- built-in memory ---
@@ -311,7 +544,7 @@ def digest(root: Path) -> str:
     handoffs = [f"- [{short_id(item)}] {one_line(item['title'])}" + (f" (to: {one_line(item['to'], 40)})" if item.get("to") else "") for item in reversed(active(memory, "handoff"))]
     decisions = [f"- [{short_id(item)}] {one_line(item['title'])} (by: {one_line(item.get('by', '?'), 40)})" for item in reversed(active(memory, "decision")[-SHOWN_DECISIONS:])]
     found = tasks(root)
-    open_tasks = [f"- {state}: {one_line(task['title'])} ({one_line(task['path'].name, 80)})" for state in OPEN_TASK_STATES for task in found if task["state"] == state]
+    waiting, upcoming = queue_lines(found)
     ideas = sum(task["state"] == "idea" for task in found)
     unknown = [f"- {one_line(task['state'], 40)}: {one_line(task['path'].name, 80)}" for task in found if task["state"] not in TASK_STATES]
     return "\n".join([
@@ -320,7 +553,8 @@ def digest(root: Path) -> str:
         f"Command: {MEM_COMMAND}",
         *lines_for("Open handoffs", handoffs),
         *lines_for("Latest decisions", decisions),
-        *lines_for(f"Tasks in {plans_dir(root).as_posix()}", open_tasks),
+        *lines_for(f"Tasks in {plans_dir(root).as_posix()}", waiting),
+        *upcoming,
         *([f"Ideas not planned yet: {ideas}"] if ideas else []),
         *lines_for("Task documents with a state that is not known", unknown),
         "These are titles only. Open the record before relying on one.",
@@ -425,20 +659,56 @@ def command_new(root: Path, options: "argparse.Namespace") -> None:
     body = "" if sys.stdin.isatty() else io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8").read()
     if not body.strip():
         raise MemError("the text of the record is read from standard input, and it was empty")
-    for option, fitting in (("to", "handoff"), ("closes", "handoff"), ("replaces", "decision")):
+    for option, fitting in (("to", "handoff"), ("closes", "handoff"), ("replaces", "decision"), ("follows", "task")):
         if getattr(options, option) and options.kind != fitting:
             raise MemError(f"--{option} fits only a {fitting}")
-    path = new_task(root, options.title, body) if options.kind == "task" else new_record(memory, options, body)
-    print(path.as_posix())
+    if options.kind != "task":
+        print(new_record(memory, options, body).as_posix())
+        return
+    if options.follows:
+        body = f"{tie(root, options.follows)}\n\n{body}"
+    path = new_task(root, options.title, body)
+    print("\n".join([path.as_posix(), *sync_with_github(root, [path.name])]))
 
 
 def command_list(root: Path, options: "argparse.Namespace") -> None:
     memory = require_memory(root)
     if options.kind == "task":
-        print("\n".join(f"{task['state']}: {task['title']} ({task['path'].as_posix()})" for task in tasks(root)) or "none")
+        everything = tasks(root)
+        rest = [task for task in everything if task["state"] not in OPEN_TASK_STATES and (options.all or task["state"] not in ("done", "dropped"))]
+        waiting, upcoming = queue_lines(everything)
+        print("\n".join([*waiting, *upcoming, *(f"- {task_line(task, everything)}" for task in rest)]) or "none")
         return
     found = records(memory, options.kind) if options.all else active(memory, options.kind)
     print("\n".join(f"[{short_id(item)}] {item.get('id', '')[:8]} {item['title']} ({item['path'].as_posix()})" for item in reversed(found)) or "none")
+
+
+def command_state(root: Path, options: "argparse.Namespace") -> None:
+    require_memory(root)
+    task = find_task(root, options.task)
+    change_document(task["path"], state=options.state)
+    print("\n".join([f"{one_line(task['title'])}: {task['state']} -> {options.state}", *sync_with_github(root, [task["path"].name])]))
+
+
+def command_next(root: Path, options: "argparse.Namespace") -> None:
+    require_memory(root)
+    waiting = queue(tasks(root))
+    chosen = list(dict.fromkeys(find_task(root, name)["path"] for name in options.task))
+    for path in chosen:
+        if path not in [task["path"] for task in waiting]:
+            raise MemError(f"{path.name} is not open. Set its state first, with: state")
+    placed = [task["path"] for task in waiting if has_place(task) and task["path"] not in chosen]
+    for place, path in enumerate([*chosen, *placed], 1):
+        change_document(path, order=str(place))
+    lines, upcoming = queue_lines(tasks(root))
+    print("\n".join([*lines, *upcoming]))
+
+
+def command_sync(root: Path, options: "argparse.Namespace") -> None:
+    require_memory(root)
+    if options.settled and not options.task:
+        raise MemError("--settled needs the name of the task")
+    print("\n".join(sync_with_github(root, [find_task(root, name)["path"].name for name in options.task], options.settled)) or "the tasks and their Issues say the same")
 
 
 def command_digest(root: Path, options: "argparse.Namespace") -> None:
@@ -488,16 +758,27 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     new.add_argument("--to", help="who continues from a handoff")
     new.add_argument("--replaces", help="id of the decision this one replaces")
     new.add_argument("--closes", help="id of the handoff this one closes; without --to, the work is finished")
+    new.add_argument("--follows", action="append", help="the task this one continues; may be given more than once")
+    task_name = "its file name, the start of it, its title, or its Issue number"
+    state = commands.add_parser("state", help="change the state of a task")
+    state.add_argument("task", help=task_name)
+    state.add_argument("state", choices=TASK_STATES)
+    first = commands.add_parser("next", help="put these tasks first in the queue, in this order")
+    first.add_argument("task", nargs="+", help=task_name)
+    sync = commands.add_parser("sync", help="bring the tasks and the GitHub Issues of the project in line, in both directions")
+    sync.add_argument("task", nargs="*", help=f"{task_name}. Without one: all tasks, and new Issues")
+    sync.add_argument("--settled", action="store_true", help="what was changed on both sides is merged in the document, and the document counts")
     listing = commands.add_parser("list", help="titles, newest first")
     listing.add_argument("kind", choices=[*KINDS, "task"])
-    listing.add_argument("--all", action="store_true", help="also replaced decisions and closed handoffs")
+    listing.add_argument("--all", action="store_true", help="also replaced decisions, closed handoffs and finished tasks")
     commands.add_parser("digest", help="what a chat is told when it starts")
     commands.add_parser("changelog", help="a changelog built from the change records")
     commands.add_parser("check", help="broken links, unreadable records, an index that is too long")
     return parser.parse_args(arguments)
 
 
-COMMANDS = {"new": command_new, "list": command_list, "digest": command_digest, "changelog": command_changelog, "check": command_check}
+COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "digest": command_digest,
+            "changelog": command_changelog, "check": command_check}
 
 
 def main() -> int:

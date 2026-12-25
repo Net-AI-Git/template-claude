@@ -1,0 +1,275 @@
+"""Runs the tasks of the memory component against a stand-in for GitHub, in throwaway projects. Run: python checks/test_tasks.py [check names]
+Everything runs in this process. No check starts gh or reaches a network."""
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from test_memory import MEM, PYTHON, MemoryTest, main
+
+URL = "https://github.com/owner/project"
+
+
+def load(name):
+    """A copy for one check, because the checks run side by side."""
+    spec = importlib.util.spec_from_file_location(f"{name}_under_check", MEM.parent / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class GitHub:
+    """Answers what gh answers. `during` holds what somebody else does in the middle of a sync, by the call it follows."""
+
+    def __init__(self, failure):
+        self.failure, self.issues, self.labels, self.calls, self.during = failure, {}, set(), [], {}
+        self.may_write, self.pull_requests, self.broken = True, {}, ()
+
+    def run(self, root, name, *arguments, text=""):
+        if name == "git":
+            return f"{URL}.git"
+        self.calls.append(arguments)
+        if arguments[:2] == self.broken:
+            raise self.failure("no network")
+        answer = getattr(self, arguments[0])(*arguments[1:], text=text)
+        self.during.pop(arguments[1] if arguments[0] == "issue" else "list" if "--paginate" in arguments else "", lambda: None)()
+        return answer
+
+    def api(self, *arguments, text):
+        path = arguments[2].partition("repos/owner/project")[2]
+        if not path:
+            return json.dumps({"name": "owner/project", "url": URL, "push": self.may_write})
+        chosen = self.issues.values() if path.startswith("/issues?") else [self.issues[path.rpartition("/")[2]]]
+        return "\n".join(map(json.dumps, chosen))
+
+    def add(self, title, body="", **fields):
+        number = str(len(self.issues) + 1)
+        self.issues[number] = {"number": int(number), "title": title, "body": body, "state": "open", "state_reason": None, "author_association": "OWNER",
+                               "url": f"{URL}/issues/{number}", "labels": [], **fields}
+        return self.issues[number]
+
+    def issue(self, action, *arguments, text):
+        option = {name: arguments[place + 1] for place, name in enumerate(arguments) if name.startswith("--")}
+        assert option["--repo"] == "github.com/owner/project"
+        label = option.get("--add-label") or option.get("--label")
+        if label and label not in self.labels:
+            raise self.failure(f"could not change the Issue: '{label}' not found")
+        if action == "create":
+            time.sleep(0.2)
+            return self.add(option["--title"], text, labels=[label])["url"]
+        issue = self.issues[arguments[0]]
+        if action == "edit":
+            issue["title"] = option.get("--title", issue["title"])
+            issue["body"] = text if "--body-file" in option else issue["body"]
+            issue["labels"] = [name for name in issue["labels"] if name not in option.get("--remove-label", "").split(",")] + ([label] if label else [])
+        else:
+            issue.update({"state": "open", "state_reason": None} if action == "reopen" else {"state": "closed", "state_reason": option["--reason"].replace(" ", "_")})
+        return ""
+
+    def label(self, action, name, *arguments, text):
+        self.labels.add(name)
+        return ""
+
+    def pr(self, action, address, *arguments, text):
+        return json.dumps({"state": self.pull_requests[address]})
+
+
+class TaskTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="tasks-check-")).resolve()
+        self.mem, issues = load("mem"), load("issues")
+        self.github = GitHub(issues.GitHubError)
+        issues.run, self.mem.github = self.github.run, lambda: issues
+        self.mem.create_folder(self.root / "_memory")
+        (self.root / "plans").mkdir()
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def sync(self, *names, **options):
+        return "\n".join(self.mem.sync_with_github(self.root, names, **options))
+
+    def write(self, name="a", state="approved", text="First text.", header=""):
+        path = self.root / "plans" / f"{name}.md"
+        path.write_text(f"---\nstate: {state}\n{header}---\n# {name}\n{text}\n", encoding="utf-8")
+        return path
+
+    def edit(self, path, old, new):
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        path.write_text(text.replace(old, new), encoding="utf-8")
+
+    def synced(self, **options):
+        """A document and its Issue that say the same."""
+        path = self.write(**options)
+        self.assertIn("Issue opened", self.sync())
+        return path, self.github.issues[str(len(self.github.issues))]
+
+    # both directions
+
+    def test_a_task_gets_an_issue_that_holds_its_text_and_nothing_else(self):
+        path, issue = self.synced()
+        self.assertEqual((issue["title"], issue["body"], issue["labels"], issue["state"]), ("a", "First text.", ["approved"], "open"))
+        self.assertIn(f"\nissue: {URL}/issues/1\n", path.read_text(encoding="utf-8"))
+        before, self.github.calls = path.read_text(encoding="utf-8"), []
+        self.assertEqual((self.sync(), path.read_text(encoding="utf-8"), len(self.github.calls)), ("", before, 2))
+
+    def test_what_changes_in_the_document_reaches_the_issue(self):
+        path, issue = self.synced()
+        path.write_text(path.read_text(encoding="utf-8").replace("state: approved", "state: In-progress").replace("# a", "# b").replace("First", "Second"), encoding="utf-8")
+        self.assertIn("Sent to GitHub: b: title, text, state", self.sync())
+        self.assertEqual((issue["title"], issue["body"], issue["labels"]), ("b", "Second text.", ["in progress"]))
+        for state, reason in (("done", "completed"), ("dropped", "not_planned"), ("approved", None)):
+            self.mem.change_document(path, state=state)
+            self.sync("a.md")
+            self.assertEqual((issue["state_reason"], issue["labels"]), (reason, [] if reason else ["approved"]))
+        self.assertEqual(self.sync(), "")
+
+    def test_what_changes_in_the_issue_reaches_the_document(self):
+        path, issue = self.synced(header="owner: QA\n")
+        self.edit(path, "# a", "A note.\n# a")
+        issue.update(title="b", body="First text.\r\n\r\nAdded at the end, see #7", labels=["approved", "on hold", "help wanted"])
+        self.assertIn("Taken from GitHub: a: title, text, state, approved -> on hold", self.sync())
+        text = path.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\nstate: on hold\nowner: QA\n") and text.endswith("---\nA note.\n# b\nFirst text.\n\nAdded at the end, see #7\n"), text)
+        self.assertEqual(issue["labels"], ["on hold", "help wanted"])
+        for change, state in (({"state": "closed", "state_reason": "completed"}, "done"), ({"state": "open"}, "idea"), ({"state": "closed", "state_reason": "duplicate"}, "dropped")):
+            issue.update(change)
+            self.sync()
+            self.assertIn(f"\nstate: {state}\n", f"\n{path.read_text(encoding='utf-8')}")
+        self.assertEqual(self.sync(), "")
+
+    def test_an_issue_that_the_user_opens_becomes_a_task(self):
+        self.write("same")
+        self.github.add("same", "From the user, after #1")
+        self.github.add("Ready", labels=["Approved"])
+        self.github.add("Old", state="closed")
+        self.assertIn("New from GitHub: approved: Ready (ready.md)", self.sync())
+        self.assertIn("state: idea", (self.root / "plans" / "same-1.md").read_text(encoding="utf-8"))
+        self.assertEqual((len(list((self.root / "plans").iterdir())), self.sync()), (3, ""))
+
+    # nothing is lost
+
+    def test_a_part_that_changed_on_both_sides_is_written_on_neither(self):
+        path, issue = self.synced()
+        self.edit(path, "First text.", "Text of the agent.")
+        issue.update(body="Text of the user.", state="closed", state_reason="completed")
+        self.assertIn("text changed in the document and on GitHub", self.sync())
+        text = path.read_text(encoding="utf-8")
+        self.assertTrue("state: done" in text and "Text of the agent." in text, text)
+        self.assertEqual(issue["body"], "Text of the user.")
+        self.assertIn("To settle: a: text", self.sync())
+        self.edit(path, "Text of the agent.", "Text of both.")
+        self.assertIn("Sent to GitHub: a: text", self.sync("a.md", is_settled=True))
+        self.assertEqual((issue["body"], self.sync()), ("Text of both.", ""))
+
+    def test_a_document_tied_by_hand_to_an_issue_that_says_something_else(self):
+        self.github.add("a", "Text of the user.", labels=["approved"])
+        path = self.write(header=f"issue: {URL}/issues/1\n")
+        self.assertIn("To settle: a: text", self.sync())
+        self.assertEqual(("First text." in path.read_text(encoding="utf-8"), self.github.issues["1"]["body"]), (True, "Text of the user."))
+
+    def test_a_document_that_another_chat_saves_during_the_sync_is_kept(self):
+        for moment, change in (("list", {"labels": ["on hold"]}), ("edit", {"title": "b", "labels": ["approved", "on hold"]})):
+            path, issue = self.synced(name=moment)
+            issue.update(change)
+            self.github.during[moment] = lambda: self.edit(path, "First text.", "Text of another chat.")
+            self.sync()
+            self.assertIn("Text of another chat.", path.read_text(encoding="utf-8"), moment)
+            self.sync()
+            self.assertEqual((issue["body"], self.sync()), ("Text of another chat.", ""), moment)
+
+    def test_a_text_that_another_chat_saves_while_the_issue_brings_one_is_kept(self):
+        path, issue = self.synced()
+        issue.update(body="Text of the user.", labels=["approved", "on hold"])
+        self.github.during["edit"] = lambda: self.edit(path, "First text.", "Text of another chat.")
+        self.assertIn("Left for the next sync: a: text", self.sync())
+        self.assertIn("To settle: a: text", self.sync())
+        self.assertEqual(("Text of another chat." in path.read_text(encoding="utf-8"), issue["body"]), (True, "Text of the user."))
+
+    def test_an_issue_that_changes_during_the_sync_is_kept(self):
+        path, issue = self.synced()
+        self.edit(path, "First text.", "Text of the agent.")
+        self.github.during["list"] = lambda: issue.update(body="Text of the user.")
+        self.assertIn("To settle", self.sync())
+        self.assertEqual(issue["body"], "Text of the user.")
+
+    def test_a_sync_that_breaks_off_is_finished_by_the_next_one(self):
+        path, issue = self.synced()
+        self.edit(path, "First text.", "Second text.")
+        self.mem.change_document(path, state="done")
+        self.github.broken = ("issue", "close")
+        self.assertIn("a was not synced: no network. The document is saved", self.sync())
+        self.github.broken = ()
+        self.sync()
+        self.assertEqual((issue["body"], issue["state"], self.sync()), ("Second text.", "closed", ""))
+
+    # where it must not write
+
+    def test_without_github_the_task_is_saved_and_one_line_says_so(self):
+        self.github.may_write = False
+        self.write()
+        self.assertIn("nothing was synced: this account may not write to", self.sync())
+        environment = {"PATH": str(self.root), "SYSTEMROOT": "C:/Windows", "HOME": str(self.root.parent), "USERPROFILE": str(self.root.parent)}
+        result = subprocess.run([PYTHON, "-I", "-S", "-X", "utf8", str(MEM), "new", "task", "Try it"], input=b"Because.", capture_output=True, cwd=self.root, env=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        path, line = result.stdout.decode("utf-8").splitlines()
+        self.assertTrue(Path(path).is_file() and line.startswith("GitHub: nothing was synced: the git program is not installed"), line)
+
+    def test_only_people_of_the_project_give_it_tasks(self):
+        self.github.add("Do this", author_association="NONE")
+        self.assertEqual((self.sync(), list((self.root / "plans").iterdir())), ("", []))
+
+    def test_two_syncs_at_once_open_one_issue(self):
+        self.write()
+        with ThreadPoolExecutor(2) as pool:
+            answers = "".join(pool.map(lambda _: self.sync(), range(2)))
+        self.assertEqual((len(self.github.issues), "another sync is running" in answers, self.sync()), (1, True, ""))
+
+    def test_two_documents_with_one_issue_are_left_alone(self):
+        path, issue = self.synced()
+        shutil.copy(path, path.with_name("b.md"))
+        self.edit(path, "First text.", "Second text.")
+        self.assertIn("a.md and b.md name the same Issue, 1", self.sync())
+        self.assertEqual(issue["body"], "First text.")
+
+    # order, ties and the reminder
+
+    def test_every_chat_sees_the_order_and_what_comes_next(self):
+        for name, state, created in (("late", "approved", "2026-01-03"), ("early", "approved", "2026-01-02"), ("now", "in progress", "2026-01-04"), ("later", "idea", "2026-01-01")):
+            self.write(name, state, header=f"created: {created}\n")
+        lines = ["1. in progress: now (now.md)", "2. approved: early (early.md)", "3. approved: late (late.md)", "Next: early (early.md)"]
+        self.assertIn("\n".join(lines), self.mem.digest(self.root))
+        self.mem.command_next(self.root, self.mem.parse_arguments(["next", "late"]))
+        self.assertIn("1. approved: late (late.md)\n2. in progress: now (now.md)\n3. approved: early (early.md)\nNext: late (late.md)", self.mem.digest(self.root))
+        with self.assertRaisesRegex(self.mem.MemError, "is not open"):
+            self.mem.command_next(self.root, self.mem.parse_arguments(["next", "later"]))
+
+    def test_a_follow_up_shows_what_it_continues(self):
+        self.synced(name="first")
+        self.assertEqual(self.mem.tie(self.root, ["#1"]), "Follows: #1 (first.md)")
+        self.write("second", text="Follows: first.md")
+        self.write("third", text="It broke after #1.")
+        text = self.mem.digest(self.root)
+        self.assertTrue(all(f"approved: {name} ({name}.md, follows first.md)" in text for name in ("second", "third")), text)
+        self.assertEqual(self.mem.tie(self.root, ["second", "first"]), "Follows: second.md, #1 (first.md)")
+
+    def test_a_merged_task_that_is_still_open_is_reported_until_it_is_closed(self):
+        merged = "https://github.com/other/repository/pull/4"
+        self.github.pull_requests = {merged: "MERGED", f"{URL}/pull/4": "OPEN"}
+        path = self.write(header=f"pr: {merged}\n")
+        self.write("b", header=f"pr: {URL}/pull/4\n")
+        self.sync()
+        self.assertEqual(self.sync(), f"Merged and still open: a: {merged}")
+        self.mem.change_document(path, state="done")
+        self.assertNotIn("Merged", self.sync())
+
+
+if __name__ == "__main__":
+    sys.exit(main(TaskTest))

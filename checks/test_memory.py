@@ -12,6 +12,7 @@ from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # a file left in the component fails the check that reads all of it
 COMPONENT = Path(__file__).resolve().parent.parent / "skills" / "memory"
 MEM = COMPONENT / "bin" / "mem.py"
 PYTHON = os.environ.get("CHECK_PYTHON", sys.executable)
@@ -316,12 +317,13 @@ class MemoryTest(unittest.TestCase):
 
     def test_tasks_come_from_the_plans_folder(self):
         self.hook("SessionStart", source="startup")
-        path = Path(self.mem("new", "task", "Build the report", text="Users ask for it."))
+        path = Path(self.mem("new", "task", "Build the report", text="Users ask for it.").splitlines()[0])
         self.assertEqual(path, self.project / "plans" / "build-the-report.md")
         self.assertIn("Ideas not planned yet: 1", self.mem("digest"))
-        path.write_text(path.read_text(encoding="utf-8").replace("state: idea", "state: in progress"), encoding="utf-8")
+        self.assertIn("Build the report: idea -> in progress", self.mem("state", "build", "in progress"))
+        self.assertEqual(self.mem("list", "task"), "1. in progress: Build the report (build-the-report.md)")
         (self.project / "plans" / "free-text.md").write_text("# no header")
-        self.assertIn("- in progress: Build the report (build-the-report.md)", self.mem("digest"))
+        self.assertIn("1. in progress: Build the report (build-the-report.md)", self.mem("digest"))
         self.assertIn("a task with this name exists", self.mem("new", "task", "Build the report", text="Again.", fails=True))
 
     def test_task_titles_in_hebrew(self):
@@ -334,7 +336,7 @@ class MemoryTest(unittest.TestCase):
         for name, state in (("a", "In progress"), ("b", "in-progress "), ("c", "in_progress"), ("d", "doing it")):
             (self.project / "plans" / f"{name}.md").write_text(f"---\nstate: {state}\n---\n# Task {name}\n", encoding="utf-8-sig")
         text = self.mem("digest")
-        self.assertTrue(all(f"- in progress: Task {name}" in text for name in "abc"), text)
+        self.assertTrue(all(f"in progress: Task {name}" in text for name in "abc"), text)
         self.assertIn("- doing it: d.md", text)
         self.assertIn("is not one of", self.mem("check"))
 

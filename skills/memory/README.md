@@ -29,12 +29,20 @@ Do not copy `_memory/`, `plans/` or `.claude/settings.local.json`: they belong t
 | `_memory/auto` | Claude's built-in memory | Claude |
 | `_memory/local` | Last state of each chat, compaction summaries, reports of subagents | Automatic |
 | `_memory/format.json` | Structure version, and the language of the records | Created once; the language may be changed |
-| `plans/` | One document per task | Chats and the user |
+| `plans/` | One document per task: state, place in the queue, Issue | Chats, the user, and the sync with GitHub |
 
 `_memory/` is kept out of git.
 
 ## What it does by itself
-At the start of a chat and after compaction it shows open handoffs, the latest decisions and the open tasks. It never blocks a chat, and it says so when something failed.
+At the start of a chat and after compaction it shows open handoffs, the latest decisions, and the open tasks in their order with the one that comes next. It never blocks a chat, and it says so when something failed.
+
+## Tasks and GitHub
+Every task has a document in `plans/`, and an Issue with the same title, text and state in the repository that `origin` points to. A state is a label on the Issue, such as `approved`. The first task creates the labels.
+
+- `new task` and `state` bring their own task in line. `bash .claude/skills/memory/bin/mem sync` does it for all tasks, takes in Issues that you opened, and names tasks whose pull request (`pr:` in the document) was merged and that are still open.
+- What changed on one side goes to the other. What changed on both is written on neither, and is reported at every sync until it is settled.
+- It needs the `gh` program, logged in with an account that may write to the repository. Without it, or without a network, the tasks stay in `plans/` and one line says so.
+- **A task is as public as the repository.** Order, owner, branch and comments are not copied.
 
 ## Known limits
 - A git worktree of a project that does not track `.claude/` has no copy of this component. Records written there with the full command still reach the main folder.
