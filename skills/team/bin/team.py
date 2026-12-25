@@ -33,6 +33,7 @@ LEAD = "Team Lead"
 LEAD_CHAT = "Team Leader"  # the title of its chat: Claude Code 2.1.358 delivers no message to a chat named "Team Lead"
 HARNESS = "Harness Engineer"
 REVIEW_DAYS = 7
+SYNC_MINUTES = 10
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = (f"Only {LEAD} asks the user. Send the question to the chat named {LEAD_CHAT} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
@@ -149,8 +150,6 @@ def role_text(root: Path, name: str) -> str:
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
     texts = [f"# You are {name}, at Staff level, in this project's team ({VERSION})", language_text(root)]
     texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip() for part in parts]
-    if role != LEAD:
-        texts.append(f"The chat of {LEAD} is named {LEAD_CHAT}. Use that name with SendMessage.")
     if role == LEAD:
         texts += [roster(root), f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
@@ -332,10 +331,22 @@ def on_tool(event: dict, root: Path) -> str:
     return refuse(EDIT_REFUSED.format(lead=LEAD, places=" and ".join(place.as_posix() for place in places)))
 
 
+def sync_tasks(event: dict, root: Path) -> str:
+    """Runs in the background while the lead works. Claude Code delivers its lines with the next message."""
+    stamp = root / mem.FOLDER / "local" / "last-sync"
+    is_recent = stamp.exists() and time.time() - stamp.stat().st_mtime < SYNC_MINUTES * 60
+    if is_recent or split_name(member_name(root, event["session_id"]))[0] != LEAD:
+        return ""
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.touch()
+    lines = mem.sync_with_github(root)
+    return answer("UserPromptSubmit", "\n".join(["The tasks and their GitHub Issues were synced in the background:", *lines])) if lines else ""
+
+
 HOOKS = {"SessionStart": on_session_start, "UserPromptSubmit": on_prompt, "PreToolUse": on_tool}
 
 
-def run_hook() -> None:
+def run_hook(is_sync: bool) -> None:
     try:
         event = json.load(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"))
         root = mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or event["cwd"]))
@@ -343,18 +354,19 @@ def run_hook() -> None:
             return
         if mem.SCHEMA != MEMORY_SCHEMA:
             raise mem.MemError(f"this version fits memory structure {MEMORY_SCHEMA}, and the memory component has {mem.SCHEMA}")
-        output = HOOKS[event["hook_event_name"]](event, root)
+        output = (sync_tasks if is_sync else HOOKS[event["hook_event_name"]])(event, root)
         if output:
             print(output)
     except Exception as error:
-        print(json.dumps({"systemMessage": f"team: the hook failed, so no role was loaded or checked: {type(error).__name__}: {error}"}))
+        lost = "the tasks were not synced with GitHub" if is_sync else "no role was loaded or checked"
+        print(json.dumps({"systemMessage": f"team: the hook failed, so {lost}: {type(error).__name__}: {error}"}))
 
 
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
-    if sys.argv[1:] == ["hook"]:
-        run_hook()
+    if sys.argv[1:] in (["hook"], ["sync"]):
+        run_hook(is_sync=sys.argv[1] == "sync")
         return 0
     if sys.argv[1:] == ["roster"]:
         print(roster(mem.find_root(Path.cwd())))
