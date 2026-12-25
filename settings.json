@@ -18,28 +18,59 @@
       "Edit(**/docker-compose.yaml)",
       "Edit(**/docker-compose.yml)",
       "Edit(**/.dockerignore)",
-      "Edit(**/pyproject.toml)",
-      "Edit(**/uv.lock)",
-      "Bash(uv add *)",
-      "Bash(uv remove *)",
+      "Bash(git commit *)",
+      "Bash(git -C * commit*)",
+      "Bash(git push *)",
+      "Bash(git -C * push*)",
       "Bash(rm *)",
       "Bash(rmdir *)",
       "Bash(del *)",
-      "Bash(git reset --hard *)",
+      "Bash(git rm *)",
       "Bash(git clean *)",
+      "Bash(git branch -d *)",
+      "Bash(git branch -D *)",
+      "Bash(git branch --delete *)",
+      "Bash(git tag -d *)",
+      "Bash(gh *delete*)",
+      "Bash(gh api *DELETE*)",
+      "Bash(git reset --hard *)",
       "Bash(git checkout .)",
       "Bash(git checkout -- *)",
       "Bash(git restore *)",
-      "Bash(git commit *)",
-      "Bash(git push *)",
+      "Bash(git -C * reset --hard*)",
+      "Bash(git -C * checkout .)",
+      "Bash(git -C * checkout -- *)",
+      "Bash(git -C * restore *)",
+      "Bash(git -C * clean *)",
+      "Bash(git -C * rm *)",
+      "Bash(git -C * branch -d *)",
+      "Bash(git -C * branch -D *)",
+      "Bash(git -C * branch --delete *)",
+      "Bash(git -C * tag -d *)",
+      "PowerShell(git commit *)",
+      "PowerShell(git -C * commit*)",
+      "PowerShell(git push *)",
+      "PowerShell(git -C * push*)",
       "PowerShell(Remove-Item *)",
-      "PowerShell(git reset --hard *)",
+      "PowerShell(git rm *)",
       "PowerShell(git clean *)",
+      "PowerShell(git branch -d *)",
+      "PowerShell(git branch --delete *)",
+      "PowerShell(git tag -d *)",
+      "PowerShell(git reset --hard *)",
       "PowerShell(git checkout .)",
       "PowerShell(git checkout -- *)",
       "PowerShell(git restore *)",
-      "PowerShell(git commit *)",
-      "PowerShell(git push *)"
+      "PowerShell(git -C * reset --hard*)",
+      "PowerShell(git -C * checkout .)",
+      "PowerShell(git -C * checkout -- *)",
+      "PowerShell(git -C * restore *)",
+      "PowerShell(git -C * clean *)",
+      "PowerShell(git -C * rm *)",
+      "PowerShell(git -C * branch -d *)",
+      "PowerShell(git -C * branch --delete *)",
+      "PowerShell(git -C * tag -d *)",
+      "PowerShell(gh *delete*)"
     ],
     "deny": [
       "Bash(pip install *)",
@@ -58,7 +89,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" reset-rules",
+            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" reset-rules",
             "timeout": 10
           }
         ]
@@ -70,7 +101,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" track-read",
+            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" track-read",
             "timeout": 10
           }
         ]
@@ -80,7 +111,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" require-rules",
+            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" require-rules",
             "timeout": 10
           }
         ]
@@ -91,7 +122,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" baseline",
+            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" baseline",
             "timeout": 30
           }
         ]
@@ -102,7 +133,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(command -v python3 || command -v python)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" review",
+            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/rules_review.py\" review",
             "timeout": 3600,
             "statusMessage": "Rule reviewers checking the change against .claude/rules/"
           }

@@ -262,7 +262,7 @@ def loaded_rules_dir(hook_input: dict) -> str:
 
 def track_read(hook_input: dict) -> None:
     file_path = os.path.abspath(hook_input.get("tool_input", {}).get("file_path", ""))
-    if os.path.dirname(file_path) == os.path.abspath(RULES_DIR):
+    if os.path.normcase(os.path.dirname(file_path)) == os.path.normcase(os.path.abspath(RULES_DIR)):
         rules = [os.path.basename(file_path)]
     else:
         relative_path = relative_to_project(file_path)

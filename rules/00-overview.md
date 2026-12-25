@@ -11,9 +11,9 @@
 5. [`05-error-and-logging.md`](05-error-and-logging.md) — Phase 3: single try/except pattern, no silent failures, safe defaults. Apply **after code works (hardening)**.
 6. [`06-observability.md`](06-observability.md) — Phase 4: how code calls `ObservabilityRepository` — decorator, errors, filterable facts, context propagation, configuration. Apply when **writing or hardening any function**.
 
-Actions requiring explicit approval — `observability_repository.py`, `tracing_repository.py`, Docker files,
-`pyproject.toml` / `uv.lock` and `uv add` / `uv remove`, deleting files, and git commands that change history (commit, push, reset,
-clean, restore) — are enforced by `permissions.ask` in `.claude/settings.json`; `pip install` is blocked by `permissions.deny`.
+Actions requiring explicit approval — editing `observability_repository.py`, `tracing_repository.py` or Docker files,
+`git commit`, `git push`, discarding uncommitted changes (`git reset --hard`, `git checkout --`, `git restore`), and deleting
+anything, locally or on GitHub — are enforced by `permissions.ask` in `.claude/settings.json`; `pip install` is blocked by `permissions.deny`.
 How a Docker file is written is [`21-docker.md`](21-docker.md).
 
 ## Vocabulary — resolved by structure, never by name
