@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -265,6 +266,12 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("empty", self.mem("new", "change", "x", fails=True))
         self.assertIn("no decision with the id zzzz", self.mem("new", "decision", "x", "--by", "user", "--replaces", "zzzz", text="Why: y", fails=True))
         self.assertEqual(list((self.project / "_memory").glob("*s/*.md")), [])
+
+    def test_a_file_that_another_chat_is_replacing_is_read_a_moment_later(self):
+        sys.path.insert(0, str(MEM.parent))
+        import mem
+        busy = mock.Mock(read_text=mock.Mock(side_effect=[PermissionError, PermissionError, "---\nname: QA\n---\n# QA\n"]))
+        self.assertEqual(mem.parse(busy)["name"], "QA")
 
     def test_eight_writers_at_once_lose_nothing(self):
         self.hook("SessionStart", source="startup")
