@@ -3,14 +3,14 @@
 > This file is the single source of truth for **how** a rule, a skill, or an output style is written
 > here. It does not say what any of them must contain — that is each file's own business.
 >
-> It is not loaded automatically. `create-rule`, `update-rule`, `create-skill` and `update-skill`
-> point at it; read it before authoring or editing any prompt in this directory.
+> It is not loaded automatically. Read it before authoring or editing any prompt in this directory.
 >
 > Portability is decided in [`PORTABILITY.md`](PORTABILITY.md) and is not restated here. Every
 > template below assumes it.
 
 ## Contents
 
+- [Changing what is here](#changing-what-is-here)
 - [Pick the mechanism first](#pick-the-mechanism-first)
 - [The five laws](#the-five-laws)
 - [Rule file template](#rule-file-template)
@@ -20,6 +20,16 @@
 - [Anti-patterns](#anti-patterns)
 
 ---
+
+## Changing what is here
+
+- Write what was asked and nothing more. An interpretation, an exception or a neighbouring gap goes in the
+  reply, not in the file.
+- Search all of `.claude/` for the subject before editing — rules, skills, agents, `CLAUDE.md`,
+  `settings.json`. A subject that already has a home is changed there, and every other mention is brought
+  into line in the same change.
+- A new requirement is one bullet in the file that owns its subject, with no reason inside the bullet.
+- Code that breaks the new wording is reported, not edited.
 
 ## Pick the mechanism first
 
@@ -74,7 +84,7 @@ before it can follow the instruction.
 
 ## Rule file template
 
-A new file under `rules/` needs approval first (`create-rule` Step 2). When one is approved:
+A new file under `rules/` needs approval first. When one is approved:
 
 ```markdown
 ---
@@ -174,8 +184,8 @@ description: <what it does, in the third person>. Use when <the task context and
 
 ## Writing for Claude Opus 5
 
-This repository targets Claude Opus 5 only. Five of its behaviours change what a prompt here should
-say, and two of them mean **deleting** text rather than adding it.
+Five behaviours of Claude Opus 5 change what a prompt here should say, and two of them mean
+**deleting** text rather than adding it. On a newer model, re-test each one before relying on it.
 
 **Delete: self-verification scaffolding.** Opus 5 verifies its own work without being told. "Add a
 final verification step", "double-check your answer", "use a subagent to confirm" compound with that
@@ -209,7 +219,8 @@ you want beats a list of things not to say.
 
 ## Frontmatter — hard platform constraints
 
-A violation here does not warn — the skill silently never loads. Check each before writing.
+When the YAML does not parse, the skill still loads, but with no fields set: `/<name>` works and Claude never
+invokes it on its own. `claude plugin validate .claude/skills` finds such a file.
 
 - `---` on line 1, and **its own closing `---`** before the first heading.
 - `name`: lowercase letters, numbers and hyphens only; ≤ 64 characters; matches the directory name;
