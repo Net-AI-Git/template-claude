@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -266,6 +267,12 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("no decision with the id zzzz", self.mem("new", "decision", "x", "--by", "user", "--replaces", "zzzz", text="Why: y", fails=True))
         self.assertEqual(list((self.project / "_memory").glob("*s/*.md")), [])
 
+    def test_a_file_that_another_chat_is_replacing_is_read_a_moment_later(self):
+        sys.path.insert(0, str(MEM.parent))
+        import mem
+        busy = mock.Mock(read_text=mock.Mock(side_effect=[PermissionError, PermissionError, "---\nname: QA\n---\n# QA\n"]))
+        self.assertEqual(mem.parse(busy)["name"], "QA")
+
     def test_eight_writers_at_once_lose_nothing(self):
         self.hook("SessionStart", source="startup")
         with ThreadPoolExecutor(8) as pool:
@@ -393,9 +400,9 @@ class MemoryTest(unittest.TestCase):
 
     # the component itself
 
-    def test_the_component_is_portable(self):
+    def test_the_component_is_portable(self, component=COMPONENT):
         names = {"src", "tests", "scripts", "evaluations", "observability_audit", "templates", "main.py", "values.yaml", "Chart.yaml", "Dockerfile", ".dockerignore"}
-        for path in COMPONENT.rglob("*"):
+        for path in component.rglob("*"):
             self.assertNotIn(path.name, names)
             if path.is_file():
                 raw = path.read_bytes()
@@ -405,10 +412,10 @@ class MemoryTest(unittest.TestCase):
                 self.assertIsNone(re.search(r"[A-Za-z]:[\\/](Users|home)|/home/|/Users/", text), path)
 
 
-def main() -> int:
-    chosen = sys.argv[1:] or unittest.defaultTestLoader.getTestCaseNames(MemoryTest)
+def main(case) -> int:
+    chosen = sys.argv[1:] or unittest.defaultTestLoader.getTestCaseNames(case)
     with ThreadPoolExecutor(8) as pool:
-        results = list(pool.map(lambda name: MemoryTest(name).run(), chosen))
+        results = list(pool.map(lambda name: case(name).run(), chosen))
     for name, result in zip(chosen, results):
         for _, trace in result.failures + result.errors:
             print(f"FAILED {name}\n{trace}")
@@ -418,4 +425,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(MemoryTest))

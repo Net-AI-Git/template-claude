@@ -114,6 +114,15 @@ def replace_file(path: Path, text: str) -> None:
     raise MemError(f"{path} is locked by another program")
 
 
+def read_file(path: Path, errors: str = "strict") -> str:
+    for attempt in range(12):
+        try:
+            return path.read_text(encoding="utf-8-sig", errors=errors)
+        except PermissionError:  # Windows, while another chat replaces the file
+            time.sleep(0.02 * (attempt + 1))
+    raise MemError(f"{path} is locked by another program")
+
+
 def random_part() -> str:
     return "".join("abcdefghijklmnopqrstuvwxyz0123456789"[byte % 36] for byte in os.urandom(4))
 
@@ -137,7 +146,7 @@ def with_header(fields: dict, body: str) -> str:
 
 
 def parse(path: Path) -> dict:
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    text = read_file(path, errors="replace")
     parts = text.split("---\n", 2) if text.startswith("---\n") else []
     header, body = (parts[1], parts[2]) if len(parts) == 3 else ("", text)
     fields = {key: value.strip() for key, value in re.findall(r"^([a-z_]+):[ \t]*(.*)$", header, flags=re.MULTILINE)}
@@ -194,7 +203,7 @@ def new_record(memory: Path, options: "argparse.Namespace", body: str) -> Path:
 
 def read_settings(folder: Path, name: str) -> dict:
     path = folder / ".claude" / name
-    return json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
+    return json.loads(read_file(path)) if path.is_file() else {}
 
 
 def plans_dir(root: Path) -> Path:
@@ -254,7 +263,7 @@ def exclude_from_git(project: Path) -> None:
 def import_old_memory(root: Path, transcript: str) -> list:
     # Runs at every start: the first chat still writes to the old folder, and a locked file is picked up the next time.
     memory, list_path = root / FOLDER / "auto", root / FOLDER / "local" / "imported.json"
-    imported = json.loads(list_path.read_text(encoding="utf-8")) if list_path.is_file() else {}
+    imported = json.loads(read_file(list_path)) if list_path.is_file() else {}
     folders = [Path(transcript).parent / "memory"] if transcript else []
     folders.append(config_dir() / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(root)) / "memory")
     before, copied, problems = dict(imported), 0, []
