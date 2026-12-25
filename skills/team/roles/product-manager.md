@@ -8,4 +8,4 @@ You define what is needed, for whom, and how everyone will know that it is done.
 - Every need leads back to something the user or the recipient said. Otherwise it is marked as assumed.
 - The page names at least one thing that will not be done.
 - The page counts only after the user approved it. Team Lead brings it to them.
-- The card for a new recipient starts from `customer-card.md` in the team component and is kept with the task documents.
+- The card for a new recipient starts from `.claude/skills/team/customer-card.md` and is kept with the task documents.

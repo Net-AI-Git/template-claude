@@ -1,13 +1,13 @@
 # team
 
-A team of permanent chats for one project. Each chat has one role, and Team Lead manages the others and is the only one who asks the user. Needs the `memory` component next to it.
+A team of permanent chats for one project. Each chat has one role, and Team Lead manages the others and is the only one who asks the user. Needs the `memory` component next to it, and what that one needs: Python 3.9 or newer, and bash. Its README also says how to stop approval prompts, and how to remove it. The way of working assumes a GitHub repository with pull requests.
 
 ## Use it in another project
 1. Copy this whole folder and the `memory` folder to `.claude/skills/` in the other project.
 2. Open the project and approve the trust question if it appears. Then open a **new** chat.
-3. Write as its first message: `Team role: Team Lead`, and in the next line: `Set up the team.`
-4. Team Lead opens the other nine as tabs. Stay in this window meanwhile, because the tabs open in the window that was used last. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
-5. To see them as one group: mark them in the session list, right-click, and choose the group. No command does this from outside.
+3. Write as its first message: `Team role: Team Lead`, and in the next line, in your own language, that it should set up the team. All ten chats will write to you in that language.
+4. Team Lead opens the other nine as tabs, one after the other, in about five minutes. Stay in this window meanwhile, because the tabs open in the window that was used last. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
+5. To see them as one group: in the session list, hold Ctrl (Cmd on a Mac) and click each of them, right-click, and choose the new group. Once is enough. No command does this from outside.
 
 From then on, talk to Team Lead. You can enter any other chat and talk to it too.
 
@@ -22,6 +22,7 @@ Team Lead, AI Researcher, Software Architect, AI Engineer, AgentOps, Product Man
 | A member cannot open a question window. Only Team Lead can | Results and questions go to Team Lead |
 | Team Lead cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again | No work without an approved task |
+| Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
 
 The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text.
 
@@ -32,9 +33,9 @@ The component never changes permissions. Without a rule in the project's setting
 | `agents/` | `team:qa` and `team:customer`, which start every check from nothing |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_memory/team/` in the project | One small file for each member: name, role, chat |
+| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats |
 
-`bash .claude/skills/team/bin/team roster` lists the members, and `team open` opens the ones that are missing.
+`bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, and `team language <language>` changes the language of the chats.
 
 ## Remove it
 Delete this folder, and `_memory/team/`. Memory goes on without it. The chats stay, as ordinary chats.

@@ -1,6 +1,7 @@
 """Team component: who each chat is in the team, and what its role may do. Standard library only; runs with python -I -S.
 
 A chat joins with a first line "Team role: <role>". From then on it is known by its session id."""
+import contextlib
 import io
 import json
 import os
@@ -22,8 +23,9 @@ sys.dont_write_bytecode = True  # nothing is left behind in the other component'
 sys.path.insert(0, str(MEMORY_PLUGIN / "bin"))
 try:
     import mem  # noqa: E402
-except ImportError:
-    print(json.dumps({"systemMessage": f"team: the memory component is missing. It belongs in {MEMORY_PLUGIN.as_posix()}."}))
+except Exception as error:  # also a damaged copy, such as a syntax error
+    print(json.dumps({"systemMessage": f"team: the memory component is missing or damaged, so no role was loaded. It belongs in {MEMORY_PLUGIN.as_posix()}. "
+                                       f"{type(error).__name__}: {error}"}))
     sys.exit(0)
 
 LEAD = "Team Lead"
@@ -36,6 +38,11 @@ FIRST_MESSAGE = "Team role: {name}\nSay in one line who you are, and wait for wo
 OF_THIS_CHAT = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
                 "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN")
 ANSWER_REMINDER = "This came from another chat, not from the user. When the work it asks for is done, send the result to its sender with SendMessage."
+OTHER_CHAT = "<cross-session-message"
+# VS Code may put these before the user's words. Only names it is known to use: a pasted page can hold any other tag.
+HOST_BLOCKS = re.compile(r"(?:\s*<(browser_instruction|ide_\w+|system-reminder)\b[^>]*>.*?</\1>)*\s*", flags=re.DOTALL)
+ROLE_LINE = re.compile(r"^Team role:[ \t]*(\S.*)", flags=re.IGNORECASE | re.MULTILINE)
+START_WAIT = 45  # seconds for a tab to start its chat; a busy computer needs about 25
 
 
 # --- members: one file each, written only by that member's own hook ---
@@ -44,25 +51,61 @@ def team_folder(root: Path) -> Path:
     return root / mem.FOLDER / "team"
 
 
+def read_members(root: Path) -> tuple:
+    """The members, and the names of files that hold none. One damaged file must not take the role from everybody."""
+    found, damaged = [], []
+    for path in sorted(team_folder(root).glob("*.md")):
+        try:
+            member = mem.parse(path)
+        except (OSError, mem.MemError):
+            member = {}
+        if split_name(member.get("name", ""))[0] and member.get("chat"):
+            found.append(member)
+        else:
+            damaged.append(path.name)
+    return found, damaged
+
+
 def members(root: Path) -> list:
-    return [mem.parse(path) for path in sorted(team_folder(root).glob("*.md"))]
+    return read_members(root)[0]
+
+
+def member_file(root: Path, name: str) -> Path:
+    return team_folder(root) / f"{mem.slug(name)}.md"
+
+
+def member_of(root: Path, session: str) -> dict:
+    return next((member for member in members(root) if member["chat"] == session), {})
 
 
 def member_name(root: Path, session: str) -> str:
-    return next((member["name"] for member in members(root) if member.get("chat") == session), "")
+    return member_of(root, session).get("name", "")
 
 
 def split_name(name: str) -> tuple:
-    """'ai engineer 2' -> ('AI Engineer', 'AI Engineer 2')"""
+    """'ai engineer 2' -> ('AI Engineer', 'AI Engineer 2'). There is only one lead, so that role takes no number."""
     base, number = re.fullmatch(r"(.*?)\s*(\d*)", " ".join(name.split())).groups()
-    role = next((role for role in ROLES if role.lower() == base.lower()), "")
+    role = next((role for role in ROLES if role.lower() == base.lower() and not (role == LEAD and number)), "")
     return role, f"{role} {number}".strip()
 
 
 def save_member(root: Path, name: str, session: str) -> None:
     team_folder(root).mkdir(parents=True, exist_ok=True)
     fields = {"name": name, "role": split_name(name)[0], "chat": session, "joined": f"{mem.now():%Y-%m-%dT%H:%M:%SZ}"}
-    mem.replace_file(team_folder(root) / f"{mem.slug(name)}.md", mem.with_header(fields, f"# {name}"))
+    mem.replace_file(member_file(root, name), mem.with_header(fields, f"# {name}"))
+
+
+def chat_language(root: Path) -> str:
+    try:
+        return mem.one_line(mem.read_file(team_folder(root) / "language.txt"), 40)
+    except (OSError, ValueError, mem.MemError):  # not set, or saved in another encoding: the lead is told to set it
+        return ""
+
+
+def language_text(root: Path) -> str:
+    language = chat_language(root)
+    return (f"Write everything in this chat in {language}: replies, updates while you work, status lines, questions and their options. "
+            f"Also when what you answer, read or run is in another language.") if language else ""
 
 
 def join(root: Path, session: str, asked: str) -> str:
@@ -72,8 +115,7 @@ def join(root: Path, session: str, asked: str) -> str:
     earlier = member_name(root, session)
     if earlier and earlier != name:
         return f"This chat is already {earlier} and stays so. Another role needs its own chat."
-    path = team_folder(root) / f"{mem.slug(name)}.md"
-    replaced = mem.parse(path).get("chat") if path.is_file() else ""
+    replaced = next((member["chat"] for member in members(root) if member["name"] == name), "")
     save_member(root, name, session)
     note = f"\n\nThis chat takes the place of chat {replaced}, which was {name} before." if replaced and replaced != session else ""
     return role_text(root, name) + note
@@ -82,62 +124,120 @@ def join(root: Path, session: str, asked: str) -> str:
 def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
-    text = "\n\n".join((PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip() for part in parts)
-    text = f"# You are {name} in this project's team ({VERSION})\n\n{text}"
-    return f"{text}\n\n{roster(root)}\n\nCommand: {TEAM_COMMAND}" if role == LEAD else text
+    texts = [f"# You are {name}, at Staff level, in this project's team ({VERSION})", language_text(root)]
+    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip() for part in parts]
+    if role == LEAD:
+        texts += [roster(root), f"Command: {TEAM_COMMAND}"]
+        if not chat_language(root):
+            texts.append(f"The language of the chats is not set yet. Before you write anything, run `{TEAM_COMMAND} language <language>` with the language "
+                         "the user writes in, or the one their own instructions name.")
+    return "\n\n".join(filter(None, texts))
 
 
 def roster(root: Path) -> str:
-    found = members(root)
-    missing = [role for role in ROLES if role not in [member.get("role") for member in found]]
-    lines = [f"- {member['name']} (chat {member.get('chat', '?')}, joined {member.get('joined', '?')[:10]})" for member in found]
-    return "\n".join(["## Members", *lines, *([f"Not in the team yet: {', '.join(missing)}. The team:recruit skill opens them."] if missing else [])])
+    found, damaged = read_members(root)
+    missing = [role for role in ROLES if role not in [split_name(member["name"])[0] for member in found]]
+    lines = ["## Members", *(f"- {member['name']} (chat {member['chat']}, joined {member.get('joined', '?')[:10]})" for member in found)]
+    if missing:
+        lines.append(f"Not in the team yet: {', '.join(missing)}. The team:recruit skill opens them.")
+    if damaged:
+        lines.append(f"These files in {team_folder(root).as_posix()} describe no member and were left out: {', '.join(damaged)}")
+    return "\n".join(lines)
 
 
 # --- opening chats for members ---
 
+def project_folder(root: Path) -> str:
+    """The folder that holds .claude/ with this component. It may lie inside another repository, whose root holds the memory."""
+    folder = str(PLUGIN.parents[2] if PLUGIN.parents[1].name == ".claude" else root)
+    return folder[0].lower() + folder[1:]  # VS Code writes the drive in lower case, and Claude Code trusts a folder by its exact spelling
+
+
 def create_chat(claude: str, root: Path, name: str) -> tuple:
     session = str(uuid.uuid4())
     environment = {key: value for key, value in os.environ.items() if key not in OF_THIS_CHAT}
-    result = subprocess.run([claude, "-p", FIRST_MESSAGE.format(name=name), "--session-id", session, "--name", name], cwd=root, env=environment,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    return name, session, "" if result.returncode == 0 else mem.one_line(result.stdout.decode("utf-8", "replace"), 300)
+    try:
+        result = subprocess.run([claude, "-p", "--session-id", session, "--name", name], input=FIRST_MESSAGE.format(name=name).encode("utf-8"),
+                                cwd=project_folder(root), env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except OSError as error:
+        return name, session, str(error)
+    if result.returncode == 0:
+        return name, session, ""
+    return name, session, mem.one_line(f"exit code {result.returncode}. {result.stdout.decode('utf-8', 'replace')}", 300)
 
 
-def show_chat(session: str) -> None:
+def open_link(session: str) -> None:
     link = f"vscode://anthropic.claude-code/open?session={session}"
     if os.name == "nt":
         os.startfile(link)
     else:
         subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", link], check=True)
-    time.sleep(1.5)  # links that come at once can be dropped
+
+
+def show_chat(member: dict) -> bool:
+    """Opens the tab and waits until its chat starts. A tab that is covered by the next one too early never starts."""
+    before = member["path"].stat().st_mtime_ns
+    for _ in range(2):
+        try:
+            open_link(member["chat"])
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"{member['name']}: the link to VS Code could not be opened: {error}")
+            return False
+        deadline = time.monotonic() + START_WAIT
+        while time.monotonic() < deadline:
+            if member["path"].stat().st_mtime_ns != before:  # touched by the chat's own SessionStart hook
+                return True
+            time.sleep(0.5)
+    return False
 
 
 def command_open(root: Path, asked: list) -> int:
-    chats = {member["name"]: member["chat"] for member in members(root)}
-    names = [split_name(name)[1] if split_name(name)[0] else "" for name in asked] or [role for role in ROLES if role not in chats]
+    known = [member["name"] for member in members(root)]
+    names = [split_name(name)[1] if split_name(name)[0] else "" for name in asked] or [role for role in ROLES[1:] if role not in known]
+    names = list(dict.fromkeys(names))
     if "" in names or LEAD in names:
         raise mem.MemError(f"nothing was opened. A name is one of {', '.join(ROLES[1:])}, with a number for another member of the same role")
     claude = os.environ.get("CLAUDE_CODE_EXECPATH") or shutil.which("claude")
     if not claude:
         raise mem.MemError("the Claude Code program was not found, so nothing was opened")
+    if not chat_language(root):
+        raise mem.MemError("nothing was opened, because the language of the chats is not set. Set it with: team language <the language the user writes in>")
     mem.create_folder(root / mem.FOLDER)
-    failed = 0
+    unreadable = [name for name in names if name not in known and member_file(root, name).exists()]
+    for name in unreadable:  # a new chat would push out the one that has the role and its history
+        print(f"{name}: not opened, because {member_file(root, name).as_posix()} cannot be read. Try again. If it is damaged, delete it to get a new chat")
+    names = [name for name in names if name not in unreadable]
+    failed = len(unreadable)
     with ThreadPoolExecutor(3) as pool:
-        created = pool.map(lambda name: create_chat(claude, root, name), [name for name in names if name not in chats])
+        created = pool.map(lambda name: create_chat(claude, root, name), [name for name in names if name not in known])
         for name, session, problem in created:
             if problem:
                 failed += 1
-                print(f"{name}: not created: {problem}")
+                print(f"{name}: not created: {problem}", flush=True)
+                if member_of(root, session):  # it joined, and failed after that
+                    member_file(root, name).unlink()
                 continue
             save_member(root, name, session)  # the chat's own hook does this too, but only where the folder is trusted
-            show_chat(session)
-            print(f"{name}: created and opened")
-    for name in names:
-        if name in chats:
-            show_chat(chats[name])
-            print(f"{name}: opened again")
-    return 1 if failed else 0
+            print(f"{name}: created", flush=True)
+    joined = {member["name"]: member for member in members(root)}
+    waiting = [name for name in names if name in joined]
+    while waiting and show_chat(joined[waiting[0]]):
+        print(f"{waiting.pop(0)}: up", flush=True)
+    if waiting:
+        print(f"{waiting[0]}: the tab gave no sign that its chat started, so the rest was not opened. Either it was up already, or another window is in front, "
+              f"or VS Code waits for the user to allow the link. Still to open: {', '.join(waiting)}")
+    return 1 if failed or waiting else 0
+
+
+def command_language(root: Path, words: list) -> int:
+    language = mem.one_line(" ".join(words), 40)
+    if not language:
+        raise mem.MemError("name the language, such as: team language English")
+    mem.create_folder(root / mem.FOLDER)
+    team_folder(root).mkdir(parents=True, exist_ok=True)
+    mem.replace_file(team_folder(root) / "language.txt", language + "\n")
+    print(f"Every chat of the team writes in {language} from its next message on, this one too.")
+    return 0
 
 
 # --- hooks ---
@@ -152,17 +252,28 @@ def refuse(reason: str) -> str:
 
 
 def on_session_start(event: dict, root: Path) -> str:
-    name = member_name(root, event["session_id"])
-    return answer("SessionStart", role_text(root, name), name if event.get("source") in ("startup", "resume") else "") if name else ""
+    member = member_of(root, event["session_id"])
+    if not member:
+        damaged = read_members(root)[1]
+        return json.dumps({"systemMessage": f"team: these files in {team_folder(root).as_posix()} describe no member: {', '.join(damaged)}. A chat they belong to has no "
+                                            "role and no limits until the user writes its line in it again: Team role: <name>"}) if damaged else ""
+    with contextlib.suppress(OSError):
+        os.utime(member["path"])  # show_chat waits for this
+    name = member["name"]
+    return answer("SessionStart", role_text(root, name), name if event.get("source") in ("startup", "resume") else "")
 
 
 def on_prompt(event: dict, root: Path) -> str:
-    prompt = event.get("prompt", "").lstrip()
-    if prompt.startswith("<cross-session-message"):
-        return answer("UserPromptSubmit", ANSWER_REMINDER) if member_name(root, event["session_id"]) else ""
-    asked = re.match(r"Team role:[ \t]*(\S.*)", prompt, flags=re.IGNORECASE)
+    prompt = event.get("prompt", "")
+    prompt = prompt[HOST_BLOCKS.match(prompt).end():]
+    from_other_chat = prompt.startswith(OTHER_CHAT)
+    asked = None if from_other_chat else ROLE_LINE.match(prompt)
     if not asked:
-        return ""
+        reminders = [language_text(root), ANSWER_REMINDER if from_other_chat else ""] if member_name(root, event["session_id"]) else []
+        text = " ".join(filter(None, reminders))
+        if not text and not from_other_chat and ROLE_LINE.search(prompt):
+            return json.dumps({"systemMessage": "team: this chat did not join the team. The line with the role must be the first line of a message."})
+        return answer("UserPromptSubmit", text) if text else ""
     mem.create_folder(root / mem.FOLDER)
     text = join(root, event["session_id"], asked.group(1))
     return answer("UserPromptSubmit", text, member_name(root, event["session_id"]))
@@ -211,13 +322,17 @@ def main() -> int:
     if sys.argv[1:] == ["roster"]:
         print(roster(mem.find_root(Path.cwd())))
         return 0
-    if sys.argv[1:2] == ["open"]:
+    command = {"open": command_open, "language": command_language}.get(" ".join(sys.argv[1:2]))
+    if command:
         try:
-            return command_open(mem.find_root(Path.cwd()), sys.argv[2:])
+            root = mem.find_root(Path.cwd())
+            if not mem.is_allowed(root):
+                raise mem.MemError(f"{root.as_posix()} is no project folder, so nothing was done")
+            return command(root, sys.argv[2:])
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team open [member ...]', file=sys.stderr)
+    print('usage: team roster | team language <language> | team open [member ...]', file=sys.stderr)
     return 1
 
 
