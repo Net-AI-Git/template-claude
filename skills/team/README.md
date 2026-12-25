@@ -11,6 +11,8 @@ A team of permanent chats for one project. Each chat has one role, and Team Lead
 
 From then on, talk to Team Lead. You can enter any other chat and talk to it too.
 
+The chat of Team Lead is named `Team Leader`, because Claude Code delivers no message to a chat named `Team Lead`. Any chat on this computer can send it a message by that name, such as a new task.
+
 Do not copy `_memory/` or the plans folder. They belong to the project they were made in.
 
 ## The roles

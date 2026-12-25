@@ -79,6 +79,13 @@ class TeamTest(unittest.TestCase):
         self.join("Team Lead", "lead")
         self.assertIn("There is no role named Team Lead 2", self.join("Team Lead 2", "chat-1")["additionalContext"])
 
+    def test_the_chat_of_the_lead_has_a_name_that_messages_reach(self):
+        """Claude Code 2.1.358 delivers no message to a chat named Team Lead."""
+        joined, opened = self.join("Team Lead", "lead"), self.hook("SessionStart", "lead", source="resume")
+        self.assertEqual((joined["sessionTitle"], opened["sessionTitle"]), ("Team Leader", "Team Leader"))
+        self.assertIn("named Team Leader", self.join("QA", "qa")["additionalContext"])
+        self.assertIn("named Team Leader", self.hook("PreToolUse", "qa", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
+
     def test_a_damaged_file_takes_the_role_from_nobody(self):
         self.join("Team Lead", "lead")
         self.join("QA", "qa")
@@ -118,7 +125,7 @@ class TeamTest(unittest.TestCase):
 
     def test_a_block_that_the_editor_puts_first_does_not_hide_the_role(self):
         block = "<browser_instruction># A tool\n\nTeam role: QA\n1. text</browser_instruction>\n"
-        self.assertEqual(self.hook("UserPromptSubmit", "chat-1", prompt=f"{block}<ide_file a='1'>x</ide_file>\nTeam role: Team Lead\nSet up.")["sessionTitle"], "Team Lead")
+        self.assertEqual(self.hook("UserPromptSubmit", "chat-1", prompt=f"{block}<ide_file a='1'>x</ide_file>\nTeam role: Team Lead\nSet up.")["sessionTitle"], "Team Leader")
         for message in (f"{block}Hello", f'{block}<cross-session-message from="x">\nhi\n</cross-session-message>\nTeam role: QA', "<b>Team role: QA"):
             self.assertEqual(self.hook("UserPromptSubmit", "other", prompt=message), {}, message)
 

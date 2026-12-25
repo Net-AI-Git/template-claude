@@ -30,10 +30,11 @@ except Exception as error:  # also a damaged copy, such as a syntax error
     sys.exit(0)
 
 LEAD = "Team Lead"
+LEAD_CHAT = "Team Leader"  # the title of its chat: Claude Code 2.1.358 delivers no message to a chat named "Team Lead"
 HARNESS = "Harness Engineer"
 REVIEW_DAYS = 7
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
-QUESTION_REFUSED = (f"Only {LEAD} asks the user. Send the question to the chat named {LEAD} with SendMessage, go on with what does not depend on "
+QUESTION_REFUSED = (f"Only {LEAD} asks the user. Send the question to the chat named {LEAD_CHAT} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{lead} manages and does not carry out the work, so this change goes to a worker. {lead} writes files only under {places}."
 FIRST_MESSAGE = "Team role: {name}\nSay in one line who you are, and wait for work from Team Lead."
@@ -148,6 +149,8 @@ def role_text(root: Path, name: str) -> str:
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
     texts = [f"# You are {name}, at Staff level, in this project's team ({VERSION})", language_text(root)]
     texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip() for part in parts]
+    if role != LEAD:
+        texts.append(f"The chat of {LEAD} is named {LEAD_CHAT}. Use that name with SendMessage.")
     if role == LEAD:
         texts += [roster(root), f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
@@ -278,7 +281,7 @@ def command_reviewed(root: Path, words: list) -> int:
 
 def answer(event_name: str, text: str, title: str = "") -> str:
     output = {"hookEventName": event_name, "additionalContext": text}
-    return json.dumps({"hookSpecificOutput": {**output, "sessionTitle": title} if title else output})
+    return json.dumps({"hookSpecificOutput": {**output, "sessionTitle": LEAD_CHAT if title == LEAD else title} if title else output})
 
 
 def refuse(reason: str) -> str:
