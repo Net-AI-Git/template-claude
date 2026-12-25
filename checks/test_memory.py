@@ -393,9 +393,9 @@ class MemoryTest(unittest.TestCase):
 
     # the component itself
 
-    def test_the_component_is_portable(self):
+    def test_the_component_is_portable(self, component=COMPONENT):
         names = {"src", "tests", "scripts", "evaluations", "observability_audit", "templates", "main.py", "values.yaml", "Chart.yaml", "Dockerfile", ".dockerignore"}
-        for path in COMPONENT.rglob("*"):
+        for path in component.rglob("*"):
             self.assertNotIn(path.name, names)
             if path.is_file():
                 raw = path.read_bytes()
@@ -405,10 +405,10 @@ class MemoryTest(unittest.TestCase):
                 self.assertIsNone(re.search(r"[A-Za-z]:[\\/](Users|home)|/home/|/Users/", text), path)
 
 
-def main() -> int:
-    chosen = sys.argv[1:] or unittest.defaultTestLoader.getTestCaseNames(MemoryTest)
+def main(case) -> int:
+    chosen = sys.argv[1:] or unittest.defaultTestLoader.getTestCaseNames(case)
     with ThreadPoolExecutor(8) as pool:
-        results = list(pool.map(lambda name: MemoryTest(name).run(), chosen))
+        results = list(pool.map(lambda name: case(name).run(), chosen))
     for name, result in zip(chosen, results):
         for _, trace in result.failures + result.errors:
             print(f"FAILED {name}\n{trace}")
@@ -418,4 +418,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(MemoryTest))
