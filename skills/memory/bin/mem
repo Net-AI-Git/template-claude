@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Runs mem.py with the first Python that really starts. On Windows, python3 is often an empty store shortcut under
+# WindowsApps that exits with 49, so interpreters from other places are tried first.
+here="${BASH_SOURCE[0]%/*}"
+for turn in elsewhere store; do
+    for python in python3 python py; do
+        found="$(command -v "$python")" || continue
+        case "$found" in
+            */WindowsApps/*) [ "$turn" = store ] || continue ;;
+            *) [ "$turn" = elsewhere ] || continue ;;
+        esac
+        "$found" -I -S -X utf8 "$here/mem.py" "$@"
+        code=$?
+        # A hook must never pass on an error code: 2 would stop the chat from ending. A usage error of a command is 2 as well.
+        if [ "${1:-}" = hook ]; then
+            [ "$code" -ne 0 ] || exit 0
+        elif [ "$code" -ne 49 ]; then
+            exit "$code"
+        fi
+    done
+done
+message="memory: no Python interpreter starts (tried python3, python, py), so nothing was recorded or loaded."
+if [ "${1:-}" = hook ]; then
+    printf '{"systemMessage": "%s"}\n' "$message"
+    exit 0
+fi
+echo "$message" >&2
+exit 1

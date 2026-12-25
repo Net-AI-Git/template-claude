@@ -1,0 +1,44 @@
+# memory
+
+Keeps what happened in a project, for every chat: decisions, changes, handoffs, and Claude's built-in memory. Everything is in one folder at the project root, `_memory/`.
+
+## Use it in another project
+1. Copy this whole folder to `.claude/skills/memory/` in the other project.
+2. Open the project and approve the trust question if it appears.
+3. Open a **new** chat. In a folder that was approved a moment ago, the first chat may start without the memory.
+
+Nothing else is needed. The first chat creates `_memory/`, and copies existing built-in memory into it without touching the originals. Claude's own notes go to the new folder from the second chat on. Python 3.9 or newer must be installed.
+
+**Approval prompts:** in auto mode, records are written without a question. In other modes Claude Code asks before each one. To stop that, add this line to `permissions.allow` in `.claude/settings.local.json`: `"Bash(bash \"*/memory/bin/mem\" *)"`. The component never changes permissions by itself.
+
+Do not copy `_memory/`, `plans/` or `.claude/settings.local.json`: they belong to the project they were made in. Do not also install this component as a plugin at user level, or everything runs twice.
+
+**Clean up what this replaces.** Two places for decisions drift apart:
+- A skill named `init-memory` in the project's `.claude/skills/`: delete it.
+- An instruction in the project's CLAUDE.md to write decisions somewhere else: change it to say that decisions are recorded with the `memory:record` skill.
+
+## Remove it
+1. In `.claude/settings.local.json`, delete `autoMemoryDirectory`. Delete `plansDirectory` only when its value is `./plans` and nobody chose that on purpose.
+2. Check that the file is still valid JSON: no comma after the last entry. When nothing is left in it, delete the file.
+3. Delete this folder. `_memory/` and `plans/` stay.
+
+## What is where
+| Place | Content | Written by |
+|---|---|---|
+| `_memory/decisions`, `changes`, `handoffs` | One file per record, never edited | Chats, with the `memory:record` skill |
+| `_memory/auto` | Claude's built-in memory | Claude |
+| `_memory/local` | Last state of each chat, compaction summaries, reports of subagents | Automatic |
+| `_memory/format.json` | Structure version, and the language of the records | Created once; the language may be changed |
+| `plans/` | One document per task | Chats and the user |
+
+`_memory/` is kept out of git.
+
+## What it does by itself
+At the start of a chat and after compaction it shows open handoffs, the latest decisions and the open tasks. It never blocks a chat, and it says so when something failed.
+
+## Known limits
+- A git worktree of a project that does not track `.claude/` has no copy of this component. Records written there with the full command still reach the main folder.
+- A nested project with its own `.claude/` needs its own copy of this component to connect its built-in memory. The records of both go to the outer project.
+- A folder without git that lies inside a folder with a `_memory/` counts as part of that outer project. Worktrees of a bare repository get a memory folder each.
+- That an old note was not copied, because the new folder has other content under the same name, is said once. The old note stays in the old folder.
+- Nothing can write a careful record right before an automatic compaction. That is why records are written at once.
