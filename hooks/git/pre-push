@@ -1,6 +1,7 @@
 #!/bin/sh
 # Git hook of the harness: refuses what a chat of Claude Code must not push on its own. git gives the real branches and commits, however the command was written.
 [ "$CLAUDECODE" ] || exit 0  # the user's own terminal
+trap '' PIPE  # when nobody reads the refusal any more, the echo would end this script, and git on Windows takes that for a yes
 is_none() { case $1 in *[!0]*) false ;; esac; }  # git writes zeros for a commit that is not there
 while read -r _ new to old; do
   name=${to#refs/heads/}
@@ -9,6 +10,8 @@ while read -r _ new to old; do
   elif [ "$to" = refs/heads/main ] || [ "$to" = refs/heads/develop ]; then why="it goes straight into $name"
   fi
 done
-[ "$forced" ] && echo "Push refused: it overwrites commits of $forced on the server, and a push by force is forbidden here. Bring those commits into your branch and push again." >&2 && exit 1
-[ "$why" ] && echo "Push refused: $why. Push your own branch and open a pull request. If the user wants exactly this, run it again with --no-verify, which asks them." >&2 && exit 1
-exit 0
+if [ "$forced" ]; then echo "Push refused: it overwrites commits of $forced on the server, and a push by force is forbidden here. Bring those commits into your branch and push again." >&2
+elif [ "$why" ]; then echo "Push refused: $why. Push your own branch and open a pull request. If the user wants exactly this, run it again with --no-verify, which asks them." >&2
+else exit 0
+fi
+exit 1

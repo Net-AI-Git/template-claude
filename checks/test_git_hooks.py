@@ -86,6 +86,11 @@ class GitHooksTest(unittest.TestCase):
     def test_deleting_a_branch_on_the_server_is_refused(self):
         self.refused("it deletes feature/a on the server", "git push origin --delete feature/a", "git push origin :feature/a")
 
+    def test_a_refusal_holds_when_nobody_reads_it(self):
+        for command in ("echo x > file && git add file && (git commit -m x && git push origin HEAD:main) 2>&1 | head -3", "git push -v --force origin feature/a 2>&1 | head -1", "git push -v origin --delete feature/a 2>&1 | head -1"):
+            self.assertFalse(self.run_as(True, command)[1], command)
+        self.assertFalse(self.run_as(True, f"(git log --oneline -1; sleep 1; {COMMIT} -m x) 2>&1 | head -1", folder=self.project)[1], "commit")
+
     def test_a_commit_outside_a_worktree_branch_is_refused(self):
         (self.project / "sub").mkdir()
         self.refused("this is not a branch in a worktree", f"{COMMIT} -m x", f"cd sub && {COMMIT} -m x", "git switch -q -c feature/b && " + f"{COMMIT} -m x", folder=self.project)
