@@ -20,7 +20,7 @@ Skip every step the task does not need, and say which. A small, clear change tha
    **Gate:** bring it to the user in a few lines: what is needed, what will not be done, when it is done, and what is only assumed. No work before they approve. Ask them too whether they go over the pull request before the merge, and write `user_review: yes` or `user_review: no` in the header of the task document. A later change to the page goes back to them, and so does new scope that a check brings up.
 2. **Facts**, only when one is missing: AI Researcher.
 3. **Structure**, only when the change touches it: Software Architect.
-4. **Build:** AI Engineer, on a branch in a separate worktree. A change to the harness (instructions, rules, skills, agents, hooks, settings) goes to Harness Engineer, who is also asked before one is planned. Two engineers work at once only on different files.
+4. **Build:** AI Engineer, on a branch in a separate worktree. For the code of a service it is `.claude/worktrees/<name>`, with no slash in the name: anywhere else the rules of the project do not load. A change to the harness (instructions, rules, skills, agents, hooks, settings) goes to Harness Engineer, who is also asked before one is planned. Two engineers work at once only on different files.
 5. **Check:** QA against the conditions. Customer after it, when there is a real recipient.
 6. **Merge and tag:** see below.
 7. **Install and record:** AgentOps installs. Memory and Docs makes sure that the records are complete.

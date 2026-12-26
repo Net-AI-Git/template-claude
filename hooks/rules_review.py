@@ -5,6 +5,7 @@ that is already uncommitted — so the review sees only what changes during this
 `review` (Stop): every governed file whose content differs from that baseline is diffed against it, and one `rule-reviewer` agent runs per
 (changed file, matching rule) pair, in parallel, on the agent's own model. Their findings go back to the main session as questions to
 weigh — the main session alone edits. A second round reviews only what the main session changed in response; no third round runs.
+Several chats share the project, each on a worktree under `.claude/worktrees/`: a chat's review covers the working copy it stands in and those it wrote to.
 `track-read` (PreToolUse on Read): records each rule that a Read put into context — the rule file itself, or every rule matching the file read.
 `require-rules` (PreToolUse on Write|Edit): denies a write whose governing rules are not recorded, and names the rule files to Read first —
 a path-scoped rule loads together with the Write or Edit that matches it, so the first write would otherwise be composed without it.
@@ -33,6 +34,7 @@ MAX_PARALLEL_REVIEWERS = 8
 REVIEWER_TIMEOUT = 300
 MAX_ROUNDS_PER_TURN = 2
 GIT_REPO_DEPTH = 3
+WORKTREE = re.compile(r"\.claude/worktrees/[^/]+")
 SKIPPED_DIRS = {".git", ".venv", "node_modules", "__pycache__"}
 QUESTIONS_HEADER = ("Rule reviewers ({model}, one per changed file × matching rule) raised these questions on this turn's change. "
                     "Weigh each against the rule text: fix the code when the rule requires it, or reject the question with a one-line reason. "
@@ -90,6 +92,22 @@ def session_dir(session_id: str) -> str:
     return os.path.join(STATE_DIR, session_id)
 
 
+def working_copy(relative_path: str | None) -> str:
+    """The worktree that holds a path of the project, or "" for the project folder itself."""
+    match = WORKTREE.match(relative_path or "")
+    return match[0] if match else ""
+
+
+def written_copies_file(session_id: str) -> str:
+    return os.path.join(session_dir(session_id), "written-copies")
+
+
+def own_copies(hook_input: dict) -> set[str]:
+    written_file = written_copies_file(hook_input["session_id"])
+    written = open(written_file, encoding="utf-8").read().splitlines() if os.path.isfile(written_file) else []
+    return {working_copy(relative_to_project(hook_input["cwd"])), *written}
+
+
 def read_round(session_id: str) -> int:
     round_file = os.path.join(session_dir(session_id), "round")
     return int(open(round_file).read()) if os.path.isfile(round_file) else 0
@@ -116,8 +134,8 @@ def git_repos() -> list[str]:
 
 
 def repo_of(relative_path: str, repos: list[str]) -> str:
-    full_path = os.path.join(PROJECT_DIR, relative_path)
-    return max((repo for repo in repos if full_path.startswith(repo.rstrip(os.sep) + os.sep)), key=len)
+    full_path = os.path.normpath(os.path.join(PROJECT_DIR, relative_path))
+    return max((repo for repo in repos if full_path.startswith(os.path.join(os.path.normpath(repo), ""))), key=len)
 
 
 def dirty_paths(repo: str) -> list[str]:
@@ -144,6 +162,12 @@ def committed_paths(repo: str, since_head: str | None) -> list[str]:
 def head_sha(repo: str) -> str | None:
     result = run_git(repo, "rev-parse", "HEAD")
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def starting_sha(repo: str) -> str | None:
+    """Where a worktree that was made during the turn started: the oldest entry in the log of its HEAD."""
+    entries = run_git(repo, "log", "--walk-reflogs", "--format=%H", "HEAD").stdout.split()
+    return entries[-1] if entries else None
 
 
 def text_at(repo: str, commit: str | None, relative_path: str) -> str | None:
@@ -276,6 +300,9 @@ def require_rules(hook_input: dict) -> None:
     relative_path = relative_to_project(hook_input.get("tool_input", {}).get("file_path", ""))
     if not relative_path:
         return
+    os.makedirs(session_dir(hook_input["session_id"]), exist_ok=True)
+    with open(written_copies_file(hook_input["session_id"]), "a", encoding="utf-8") as handle:
+        handle.write(working_copy(relative_path) + "\n")
     missing = [rule for rule in matching_rules(relative_path, rule_globs()) if not os.path.isfile(os.path.join(loaded_rules_dir(hook_input), rule))]
     if not missing:
         return
@@ -288,9 +315,9 @@ def reset_rules(hook_input: dict) -> None:
     shutil.rmtree(loaded_rules_dir(hook_input), ignore_errors=True)
 
 
-def turn_changes(baseline_state: dict, globs: dict[str, list[re.Pattern]]) -> list[tuple[str, str | None, str]]:
-    repos = list(baseline_state["heads"])
-    candidates = set(baseline_state["files"])
+def turn_changes(baseline_state: dict, globs: dict[str, list[re.Pattern]], own: set[str]) -> list[tuple[str, str | None, str]]:
+    repos = [repo for repo in baseline_state["heads"] if working_copy(relative_to_project(repo)) in own]
+    candidates = {path for path in baseline_state["files"] if working_copy(path) in own}
     for repo in repos:
         candidates.update(dirty_paths(repo))
         candidates.update(committed_paths(repo, baseline_state["heads"][repo]))
@@ -319,9 +346,12 @@ def review(hook_input: dict) -> None:
     write_round(session_id, review_round)
     if review_round >= MAX_ROUNDS_PER_TURN:
         return
+    for repo in git_repos():
+        if repo not in baseline_state["heads"]:
+            baseline_state["heads"][repo] = starting_sha(repo)
     globs = rule_globs()
     pairs = []
-    for relative_path, original, current in turn_changes(baseline_state, globs):
+    for relative_path, original, current in turn_changes(baseline_state, globs, own_copies(hook_input)):
         lines = changed_lines(original, current)
         rules = matching_rules(relative_path, globs) + (NEW_FILE_RULES if original is None else [])
         pairs.extend((rule, relative_path, current, lines) for rule in rules if lines)
