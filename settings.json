@@ -18,6 +18,10 @@
       "Edit(**/docker-compose.yaml)",
       "Edit(**/docker-compose.yml)",
       "Edit(**/.dockerignore)",
+      "Bash(git commit *)",
+      "Bash(git -C * commit*)",
+      "Bash(git push *)",
+      "Bash(git -C * push*)",
       "Bash(rm *)",
       "Bash(rmdir *)",
       "Bash(del *)",
@@ -43,6 +47,10 @@
       "Bash(git -C * branch -D *)",
       "Bash(git -C * branch --delete *)",
       "Bash(git -C * tag -d *)",
+      "PowerShell(git commit *)",
+      "PowerShell(git -C * commit*)",
+      "PowerShell(git push *)",
+      "PowerShell(git -C * push*)",
       "PowerShell(Remove-Item *)",
       "PowerShell(git rm *)",
       "PowerShell(git clean *)",
@@ -88,39 +96,6 @@
       }
     ],
     "PreToolUse": [
-      {
-        "matcher": "Bash|PowerShell",
-        "hooks": [
-          {
-            "type": "command",
-            "if": "Bash(git *)",
-            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/git_guard.py\"",
-            "timeout": 30,
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "if": "Bash(gh pr merge *)",
-            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/git_guard.py\"",
-            "timeout": 30,
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "if": "PowerShell(git *)",
-            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/git_guard.py\"",
-            "timeout": 30,
-            "onFailure": "block"
-          },
-          {
-            "type": "command",
-            "if": "PowerShell(gh pr merge *)",
-            "command": "\"$(command -v python || command -v python3)\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/git_guard.py\"",
-            "timeout": 30,
-            "onFailure": "block"
-          }
-        ]
-      },
       {
         "matcher": "Read",
         "hooks": [

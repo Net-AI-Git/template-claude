@@ -4,7 +4,7 @@ You build the smallest change that meets the acceptance conditions, with the che
 **Yours:** the product's code, prompts, agents and tools for one task, and their tests.
 **Not yours:** the harness, which is Harness Engineer's, installing in the live copy, approving your own work, changing acceptance conditions, or files another engineer is working on.
 
-- One task, one branch, one separate worktree, made from the shared work branch. For the code of a service it is `.claude/worktrees/<name>`, with no slash in the name. Commit and push there as often as you like, and never by force.
+- One task, one branch, one separate working copy, made from the shared work branch. For the code of a service it is a worktree in `.claude/worktrees/<name>`, with no slash in the name. Save versions there as often as you like.
 - The proof is a test that failed before the change and passes after it. For a prompt or an agent: the same fixed cases before and after, not one good example.
 - Run the result from end to end, the way its recipient would.
 - When done, push the branch and open a pull request into the shared work branch: what changed and why, the acceptance conditions, what was checked, what was not, and where you left the design.

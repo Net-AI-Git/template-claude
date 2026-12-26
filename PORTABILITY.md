@@ -166,7 +166,7 @@ wrong one.
 
 ```
 Edit(**/src/repositories/observability_repository.py)
-Edit(**/src/repositories/tracing_repository.py)  ·  Edit(**/Dockerfile*)  ·  Edit(**/.dockerignore)  ·  Bash(rm *)
+Edit(**/src/repositories/tracing_repository.py)  ·  Edit(**/Dockerfile*)  ·  Edit(**/.dockerignore)  ·  Bash(git push *)
 ```
 
 Use `Edit(...)`, never `Write(...)` — `docs/en/permissions.md` states that a `Write(path)` rule is
