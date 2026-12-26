@@ -320,6 +320,23 @@ class TeamTest(unittest.TestCase):
         for path in (self.project / "_memory" / "auto" / "note.md", self.project / "plans" / "task.md", "plans/task.md"):
             self.assertEqual(self.use("Write", "lead", path), "", path)
 
+    def test_a_member_is_told_which_approval_counts(self):
+        text = self.join("QA", "qa")["additionalContext"]
+        for part in ("permission settings", "decision record", "~/.claude/projects/*/<chat>.jsonl", "there is no approval"):
+            self.assertIn(part, text)
+
+    def registered(self):
+        return json.loads((TEAM / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+
+    def test_the_module_knows_a_member_by_the_first_line_of_its_role(self):
+        """The module sees no session of ours, only the text that the hook gave the chat."""
+        [module] = self.registered()["modules"]
+        pattern = re.search(r"^const MEMBER = /(.+)/m$", (TEAM / "hooks" / module).read_text(encoding="utf-8"), flags=re.MULTILINE)[1]
+        for role in [*ROLES, "AI Engineer 2"]:
+            joined, opened = self.join(role, role), self.hook("SessionStart", role, source="resume")
+            for text in (joined["additionalContext"], opened["additionalContext"]):
+                self.assertEqual(bool(re.search(pattern, text, flags=re.MULTILINE)), role != "Team Lead", role)
+
     def test_the_plans_folder_of_the_project_counts(self):
         (self.project / ".claude").mkdir()
         (self.project / ".claude" / "settings.json").write_text('{"plansDirectory": "./docs/tasks"}')

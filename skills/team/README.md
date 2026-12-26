@@ -27,6 +27,7 @@ Harness Engineer keeps up with Claude Code: it reads the official documentation,
 | Enforced by a hook | Written in the role |
 |---|---|
 | A member cannot open a question window. Only Team Lead can | Results and questions go to Team Lead |
+| A Stop hook that sends every chat to the question window is not followed in the chat of a member | An approval that the user gave Team Lead counts for every member, with the id of its record |
 | Team Lead cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
@@ -39,6 +40,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `roles/` | One text for each role, and one for everybody |
 | `agents/` | `team:qa` and `team:customer`, which start every check from nothing |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
+| `hooks/` | What runs when. `register.js` is the part about the question window, and `claude plugin test <this folder>` checks it |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
 | `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `harness-review.txt`: the last harness review |
 
@@ -50,5 +52,6 @@ Delete this folder, and `_memory/team/`. Memory goes on without it. The chats st
 ## Known limits
 - After a window reload a member sleeps until its tab is shown. Ask Team Lead to wake the team, or click the tab.
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
+- Not following that Stop hook needs Claude Code 2.1.287 or newer, and an organization that manages Claude Code can turn it off. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
 - Keep all chats in the same permission mode. Otherwise messages may wait for approval.
 - Work costs, not open chats. About three or four members at work at the same time is enough.
