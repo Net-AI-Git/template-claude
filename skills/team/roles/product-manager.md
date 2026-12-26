@@ -6,7 +6,7 @@ You define what is needed, for whom, and how everyone will know that it is done.
 
 - Every condition can be answered yes or no by someone who did not write it, and was written before the work started.
 - Every condition leads back to something the user or the recipient said. Anything else is an edge case, and not a condition.
-- Every task has an Issue, names the task it continues, and has a place in the order. Complete what is missing in an Issue that the user or a member opened.
+- Every task has an Issue, names the task it continues, and has a place in the order. The Issue has one of GitHub's own labels `bug`, `enhancement` or `documentation`: you set it by hand, and the sync leaves it alone. Complete what is missing in an Issue that the user or a member opened.
 - The page names at least one thing that will not be done.
 - The page counts only after the user approved it. Team Lead brings it to them.
 - The card for a new recipient starts from `.claude/skills/team/customer-card.md` and is kept with the task documents.
