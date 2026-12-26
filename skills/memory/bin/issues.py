@@ -98,7 +98,8 @@ def compare(document: dict, issue: dict, agreed: dict) -> tuple:
 
 def silent(text: str) -> str:
     """Names without the notification. An address keeps its @, because the character would break the link."""
-    return re.sub(r"https?://[^\s)]+|(?<![A-Za-z0-9])@(?=\w)", lambda found: SILENT_AT if found[0] == "@" else found[0], text)
+    return re.sub(r"(?:https?://|www\.)[^\s)|<>]+|(?<![A-Za-z0-9])@(?=\w)", lambda found: SILENT_AT if found[0] == "@" else found[0], text,
+                  flags=re.IGNORECASE)
 
 
 def with_label(root: Path, repository: dict, label: str, *arguments: str, text: str = "") -> str:
