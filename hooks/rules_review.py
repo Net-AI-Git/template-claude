@@ -392,7 +392,8 @@ def review(hook_input: dict) -> bool:
     failure_note = f"Rule review: {len(failed)} of {len(pairs)} reviewers failed ({', '.join(failed)})." if failed else ""
     if questions:
         reason = QUESTIONS_HEADER.format(model=agent["model"]) + "\n\n" + "\n".join(questions) + (f"\n\n{failure_note}" if failure_note else "")
-        print(json.dumps({"decision": "block", "reason": reason}))
+        # context and not a block: of several blocks in one turn only the last counts, and the team component may drop it
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": reason}}))
     elif failure_note:
         print(json.dumps({"systemMessage": failure_note}))
     return bool(questions)
