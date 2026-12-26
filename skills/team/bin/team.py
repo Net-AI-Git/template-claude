@@ -340,6 +340,11 @@ def sync_tasks(event: dict, root: Path) -> str:
     stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.touch()
     lines = mem.sync_with_github(root)
+    problem = lines[0] if lines and lines[0].startswith(mem.NOT_SYNCED) else ""
+    is_known = problem and problem == stamp.read_text(encoding="utf-8")
+    stamp.write_text(problem, encoding="utf-8")
+    if is_known:  # a project without GitHub hears it once
+        return ""
     return answer("UserPromptSubmit", "\n".join(["The tasks and their GitHub Issues were synced in the background:", *lines])) if lines else ""
 
 

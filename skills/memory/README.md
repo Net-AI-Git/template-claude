@@ -42,6 +42,7 @@ Every task has a document in `plans/`, and an Issue with the same title, text an
 - `new task` and `state` bring their own task in line. `bash .claude/skills/memory/bin/mem sync` does it for all tasks, takes in Issues that you opened, and names tasks whose pull request (`pr:` in the document) was merged and that are still open.
 - What changed on one side goes to the other. What changed on both is written on neither, and is reported at every sync until it is settled.
 - It needs the `gh` program, logged in with an account that may write to the repository. Without it, or without a network, the tasks stay in `plans/` and one line says so.
+- A name such as `@someone` in a task notifies nobody: in the Issue, an invisible character stands after the `@`.
 - **A task is as public as the repository.** Order, owner, branch and comments are not copied.
 
 ## Known limits

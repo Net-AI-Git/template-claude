@@ -131,6 +131,24 @@ class TaskTest(unittest.TestCase):
             self.assertEqual((issue["state_reason"], issue["labels"]), (reason, [] if reason else ["approved"]))
         self.assertEqual(self.sync(), "")
 
+    def test_a_name_in_a_task_notifies_nobody_and_both_sides_stay_equal(self):
+        path, issue = self.synced(text="Ask @someone or _@other_, see https://example.com/@someone.")
+        shown = lambda: issue["body"].replace("\u200b", "|")
+        self.assertEqual((shown(), self.sync()), ("Ask @|someone or _@|other_, see https://example.com/@someone.", ""))
+        self.edit(path, "Ask", "Tell")
+        self.sync()
+        self.assertEqual(shown(), "Tell @|someone or _@|other_, see https://example.com/@someone.")
+        issue["body"] += " Or @others."
+        self.sync()
+        self.assertIn("Tell @someone or _@other_, see https://example.com/@someone. Or @others.", path.read_text(encoding="utf-8"))
+        self.assertEqual(self.sync(), "")
+        for text, sent in (("|https://example.com|@name|", "|https://example.com|@|name|"), ("<https://example.com>@name", "<https://example.com>@|name"),
+                           ("www.example.com/@name", "www.example.com/@name"), ("HTTPS://example.com/@name", "HTTPS://example.com/@name")):
+            with self.subTest(text):
+                self.write(text=text, name=str(len(self.github.issues)))
+                self.sync()
+                self.assertEqual(self.github.issues[str(len(self.github.issues))]["body"].replace("\u200b", "|"), sent)
+
     def test_what_changes_in_the_issue_reaches_the_document(self):
         path, issue = self.synced(header="owner: QA\n")
         self.edit(path, "# a", "A note.\n# a")
