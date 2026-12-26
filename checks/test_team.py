@@ -332,7 +332,7 @@ class TeamTest(unittest.TestCase):
         texts = {role: self.join(role, f"chat-{number}")["additionalContext"] for number, role in enumerate(ROLES)}
         for role, text in texts.items():
             self.assertIn("`owner: Memory and Docs` in the header", text, role)
-        self.assertRegex(texts["Team Lead"], r"disorder in the memory goes to Memory and Docs[^\n]*do not ask the user which record holds")
+        self.assertRegex(texts["Team Lead"], r"disorder in the memory goes to Memory and Docs[^\n]*approve it by handing it over[^\n]*do not ask the user which record holds")
         text = texts["Memory and Docs"]
         self.assertNotIn("A contradiction goes to Team Lead", text)
         self.assertRegex(text, r"first with the members who wrote the records[\s\S]*Team Lead gets only")
