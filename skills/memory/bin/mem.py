@@ -201,7 +201,7 @@ def new_record(memory: Path, options: "argparse.Namespace", body: str) -> Path:
             return path
 
 
-# --- tasks: one plan document each, outside the memory folder ---
+# --- tasks: one plan document each, in a folder of its own, outside the memory folder ---
 
 def read_settings(folder: Path, name: str) -> dict:
     path = folder / ".claude" / name
@@ -221,8 +221,14 @@ def read_task(path: Path) -> dict:
     return {**task, "state": re.sub(r"[\s_-]+", " ", task.get("state", "").lower())}
 
 
+def task_files(root: Path) -> list:
+    """The document of a task has the name of its folder. Another document there is no task. One that lies directly in plans is from a version before 0.4.0."""
+    plans = plans_dir(root)
+    return sorted([*plans.glob("*.md"), *(path for path in plans.glob("*/*.md") if path.stem == path.parent.name)], key=lambda path: path.name)
+
+
 def tasks(root: Path) -> list:
-    return [task for task in map(read_task, sorted(plans_dir(root).glob("*.md"))) if task["state"]]
+    return [task for task in map(read_task, task_files(root)) if task["state"]]
 
 
 def has_place(task: dict) -> bool:
@@ -292,14 +298,15 @@ def change_document(path: Path, body: str = "", **fields: str) -> None:
 
 
 def new_task(root: Path, title: str, body: str, **fields: str) -> Path:
-    folder = plans_dir(root)
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{slug(title)}.md"
-    if path.exists() and fields.get("issue"):  # two Issues may have one title
-        path = folder / f"{slug(title)}-{issue_number(fields)}.md"
-    if not write_once(path, with_header({"state": "idea", "created": f"{now():%Y-%m-%d}", **fields}, f"# {' '.join(title.split())}\n{body.strip()}")):
-        raise MemError(f"a task with this name exists: {path.as_posix()}")
-    return path
+    name, taken = slug(title), [path.stem for path in task_files(root)]
+    if name in taken and fields.get("issue"):  # two Issues may have one title
+        name = f"{name}-{issue_number(fields)}"
+    path = plans_dir(root) / name / f"{name}.md"
+    if name not in taken:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if write_once(path, with_header({"state": "idea", "created": f"{now():%Y-%m-%d}", **fields}, f"# {' '.join(title.split())}\n{body.strip()}")):
+            return path
+    raise MemError(f"a task with this name exists: {path.name}")
 
 
 # --- tasks and their GitHub Issues. Each document keeps, in `synced:`, what both sides last agreed on ---
@@ -571,7 +578,7 @@ def digest(root: Path) -> str:
         f"Command: {MEM_COMMAND}",
         *lines_for("Open handoffs", handoffs),
         *lines_for("Latest decisions", decisions),
-        *lines_for(f"Tasks in {plans_dir(root).as_posix()}", waiting),
+        *lines_for(f"Tasks in {plans_dir(root).as_posix()}, each in the folder of its name", waiting),
         *upcoming,
         *([f"Ideas not planned yet: {ideas}"] if ideas else []),
         *lines_for("Task documents with a state that is not known", unknown),
@@ -729,6 +736,29 @@ def command_sync(root: Path, options: "argparse.Namespace") -> None:
     print("\n".join(sync_with_github(root, [find_task(root, name)["path"].name for name in options.task], options.settled)) or "the tasks and their Issues say the same")
 
 
+def command_folders(root: Path, options: "argparse.Namespace") -> None:
+    """For documents from a version before 0.4.0. The old file goes only after its copy was compared, so a move that broke off is finished by the next one."""
+    import shutil  # slow to load, and every hook starts a new process
+    lock = require_memory(root) / "local" / "sync.lock"
+    if not take_lock(lock):
+        raise MemError("a sync is running, so nothing was moved. Try again in a minute")
+    try:
+        for old in [task["path"] for task in tasks(root) if task["path"].parent == plans_dir(root)]:
+            new = old.parent / old.stem / old.name
+            if not new.exists():
+                new.parent.mkdir(exist_ok=True)
+                part = new.with_name(f"{new.name}.part")
+                shutil.copy2(old, part)
+                os.replace(part, new)
+            is_same = new.read_bytes() == old.read_bytes()
+            if is_same:
+                old.unlink()
+            print(f"{old.name}: moved into its folder" if is_same else f"{old.name}: NOT moved, because {new.as_posix()} has other content. Merge the two by hand")
+    finally:
+        lock.unlink(missing_ok=True)
+    print("done")
+
+
 def command_digest(root: Path, options: "argparse.Namespace") -> None:
     require_memory(root)
     print(digest(root))
@@ -789,13 +819,14 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     listing = commands.add_parser("list", help="titles, newest first")
     listing.add_argument("kind", choices=[*KINDS, "task"])
     listing.add_argument("--all", action="store_true", help="also replaced decisions, closed handoffs and finished tasks")
+    commands.add_parser("folders", help="once, after an update from a version before 0.4.0: move each task document into a folder of its own")
     commands.add_parser("digest", help="what a chat is told when it starts")
     commands.add_parser("changelog", help="a changelog built from the change records")
     commands.add_parser("check", help="broken links, unreadable records, an index that is too long")
     return parser.parse_args(arguments)
 
 
-COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "digest": command_digest,
+COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "folders": command_folders, "digest": command_digest,
             "changelog": command_changelog, "check": command_check}
 
 
