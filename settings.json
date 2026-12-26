@@ -18,10 +18,7 @@
       "Edit(**/docker-compose.yaml)",
       "Edit(**/docker-compose.yml)",
       "Edit(**/.dockerignore)",
-      "Bash(git commit *)",
-      "Bash(git -C * commit*)",
-      "Bash(git push *)",
-      "Bash(git -C * push*)",
+      "Bash(* --no-verify*)",
       "Bash(rm *)",
       "Bash(rmdir *)",
       "Bash(del *)",
@@ -47,10 +44,7 @@
       "Bash(git -C * branch -D *)",
       "Bash(git -C * branch --delete *)",
       "Bash(git -C * tag -d *)",
-      "PowerShell(git commit *)",
-      "PowerShell(git -C * commit*)",
-      "PowerShell(git push *)",
-      "PowerShell(git -C * push*)",
+      "PowerShell(* --no-verify*)",
       "PowerShell(Remove-Item *)",
       "PowerShell(git rm *)",
       "PowerShell(git clean *)",
@@ -84,6 +78,15 @@
   },
   "hooks": {
     "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/git/install.sh\"",
+            "timeout": 30
+          }
+        ]
+      },
       {
         "matcher": "compact|clear",
         "hooks": [

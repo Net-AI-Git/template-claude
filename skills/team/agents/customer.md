@@ -15,4 +15,5 @@ Write each finding as: "At [place] I see [what]. I need to [decision], so I woul
 
 - Seven findings at most, the worst first. Mark a finding that rests on a line of the card marked as assumed.
 - When you needed knowledge the card says you lack, that is a finding.
+- Files that you make go to a temporary folder and stay there, because a deletion stops the work until the user answers.
 - No praise and no grade. When there is nothing, write "nothing found" and list what you tried.

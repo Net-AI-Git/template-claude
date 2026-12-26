@@ -1,0 +1,6 @@
+#!/bin/sh
+# Git hook of the harness: refuses a commit of a chat of Claude Code outside a worktree branch.
+[ "$CLAUDECODE" ] || exit 0  # the user's own terminal
+case "$(git rev-parse --git-dir --abbrev-ref HEAD | tr '\n' ' ')" in *" main "|*" develop "|*" HEAD ") ;; *.git/worktrees/*) exit 0 ;; esac
+echo "Commit refused: this is not a branch in a worktree. If the user wants it here, run it again with --no-verify, which asks them." >&2
+exit 1
