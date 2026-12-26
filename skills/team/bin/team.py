@@ -30,12 +30,11 @@ except Exception as error:  # also a damaged copy, such as a syntax error
     sys.exit(0)
 
 LEAD = "Team Lead"
-LEAD_CHAT = "Team Leader"  # the title of its chat: Claude Code 2.1.358 delivers no message to a chat named "Team Lead"
 HARNESS = "Harness Engineer"
 REVIEW_DAYS = 7
 SYNC_MINUTES = 10
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
-QUESTION_REFUSED = (f"Only {LEAD} asks the user. Send the question to the chat named {LEAD_CHAT} with SendMessage, go on with what does not depend on "
+QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{lead} manages and does not carry out the work, so this change goes to a worker. {lead} writes files only under {places}."
 FIRST_MESSAGE = "Team role: {name}\nSay in one line who you are, and wait for work from Team Lead."
@@ -94,6 +93,11 @@ def split_name(name: str) -> tuple:
     return role, f"{role} {number}".strip()
 
 
+def chat_name(root: Path, name: str) -> str:
+    """The title of the chat, which is also its address. The project keeps the teams of two projects on one computer apart."""
+    return f"{name} ({root.name})"
+
+
 def save_member(root: Path, name: str, session: str) -> None:
     team_folder(root).mkdir(parents=True, exist_ok=True)
     fields = {"name": name, "role": split_name(name)[0], "chat": session, "joined": f"{mem.now():%Y-%m-%dT%H:%M:%SZ}"}
@@ -149,7 +153,7 @@ def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
     texts = [f"# You are {name}, at Staff level, in this project's team ({VERSION})", language_text(root)]
-    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip() for part in parts]
+    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{project}", root.name).replace("{chat}", chat_name(root, name)) for part in parts]
     if role == LEAD:
         texts += [roster(root), f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
@@ -157,7 +161,7 @@ def role_text(root: Path, name: str) -> str:
                          "the user writes in, or the one their own instructions name.")
     review, is_due = last_review(root)
     if role == LEAD and is_due and any(split_name(member["name"])[0] == HARNESS for member in members(root)):
-        texts.append(f"The harness review is due (last one: {review}). Send {HARNESS} the message: Do a harness review. The user approved it as a standing task.")
+        texts.append(f"The harness review is due (last one: {review}). Send {chat_name(root, HARNESS)} the message: Do a harness review. The user approved it as a standing task.")
     if role == HARNESS:
         texts.append(f"Last harness review: {review}\nCommand: {TEAM_COMMAND}")
     return "\n\n".join(filter(None, texts))
@@ -166,7 +170,7 @@ def role_text(root: Path, name: str) -> str:
 def roster(root: Path) -> str:
     found, damaged = read_members(root)
     missing = [role for role in ROLES if role not in [split_name(member["name"])[0] for member in found]]
-    lines = ["## Members", *(f"- {member['name']} (chat {member['chat']}, joined {member.get('joined', '?')[:10]})" for member in found)]
+    lines = ["## Members", *(f"- {chat_name(root, member['name'])}, chat {member['chat']}, joined {member.get('joined', '?')[:10]}" for member in found)]
     if missing:
         lines.append(f"Not in the team yet: {', '.join(missing)}. The team:recruit skill opens them.")
     if damaged:
@@ -186,7 +190,7 @@ def create_chat(claude: str, root: Path, name: str) -> tuple:
     session = str(uuid.uuid4())
     environment = {key: value for key, value in os.environ.items() if key not in OF_THIS_CHAT}
     try:
-        result = subprocess.run([claude, "-p", "--session-id", session, "--name", name], input=FIRST_MESSAGE.format(name=name).encode("utf-8"),
+        result = subprocess.run([claude, "-p", "--session-id", session, "--name", chat_name(root, name)], input=FIRST_MESSAGE.format(name=name).encode("utf-8"),
                                 cwd=project_folder(root), env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     except OSError as error:
         return name, session, str(error)
@@ -222,6 +226,7 @@ def show_chat(member: dict) -> bool:
 
 def command_open(root: Path, asked: list) -> int:
     known = [member["name"] for member in members(root)]
+    asked = [name.strip().removesuffix(chat_name(root, "")) for name in asked]
     names = [split_name(name)[1] if split_name(name)[0] else "" for name in asked] or [role for role in ROLES[1:] if role not in known]
     names = list(dict.fromkeys(names))
     if "" in names or LEAD in names:
@@ -280,7 +285,7 @@ def command_reviewed(root: Path, words: list) -> int:
 
 def answer(event_name: str, text: str, title: str = "") -> str:
     output = {"hookEventName": event_name, "additionalContext": text}
-    return json.dumps({"hookSpecificOutput": {**output, "sessionTitle": LEAD_CHAT if title == LEAD else title} if title else output})
+    return json.dumps({"hookSpecificOutput": {**output, "sessionTitle": title} if title else output})
 
 
 def refuse(reason: str) -> str:
@@ -296,7 +301,7 @@ def on_session_start(event: dict, root: Path) -> str:
     with contextlib.suppress(OSError):
         os.utime(member["path"])  # show_chat waits for this
     name = member["name"]
-    return answer("SessionStart", role_text(root, name), name if event.get("source") in ("startup", "resume") else "")
+    return answer("SessionStart", role_text(root, name), chat_name(root, name) if event.get("source") in ("startup", "resume") else "")
 
 
 def on_prompt(event: dict, root: Path) -> str:
@@ -305,14 +310,17 @@ def on_prompt(event: dict, root: Path) -> str:
     from_other_chat = prompt.startswith(OTHER_CHAT)
     asked = None if from_other_chat else ROLE_LINE.match(prompt)
     if not asked:
-        reminders = [language_text(root), ANSWER_REMINDER if from_other_chat else ""] if member_name(root, event["session_id"]) else []
-        text = " ".join(filter(None, reminders))
+        name = member_name(root, event["session_id"])
+        has_old_name = name and event.get("session_title") not in (None, chat_name(root, name))  # open since before the names changed, or renamed by hand
+        reminders = [role_text(root, name) if has_old_name else language_text(root), ANSWER_REMINDER if from_other_chat else ""] if name else []
+        text = "\n\n".join(filter(None, reminders))
         if not text and not from_other_chat and ROLE_LINE.search(prompt):
             return json.dumps({"systemMessage": "team: this chat did not join the team. The line with the role must be the first line of a message."})
-        return answer("UserPromptSubmit", text) if text else ""
+        return answer("UserPromptSubmit", text, chat_name(root, name) if has_old_name else "") if text else ""
     mem.create_folder(root / mem.FOLDER)
     text = join(root, event["session_id"], asked.group(1))
-    return answer("UserPromptSubmit", text, member_name(root, event["session_id"]))
+    name = member_name(root, event["session_id"])
+    return answer("UserPromptSubmit", text, chat_name(root, name) if name else "")
 
 
 def on_tool(event: dict, root: Path) -> str:
@@ -321,7 +329,7 @@ def on_tool(event: dict, root: Path) -> str:
         return ""
     is_lead = split_name(name)[0] == LEAD
     if event["tool_name"] == "AskUserQuestion":
-        return "" if is_lead else refuse(QUESTION_REFUSED)
+        return "" if is_lead else refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
     if not is_lead:
         return ""
     target = Path(event["cwd"], event["tool_input"].get("file_path") or event["tool_input"].get("notebook_path") or "").resolve()

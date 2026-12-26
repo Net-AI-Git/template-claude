@@ -11,7 +11,9 @@ A team of permanent chats for one project. Each chat has one role, and Team Lead
 
 From then on, talk to Team Lead. You can enter any other chat and talk to it too.
 
-The chat of Team Lead is named `Team Leader`, because Claude Code delivers no message to a chat named `Team Lead`. Any chat on this computer can send it a message by that name, such as a new task.
+After an update from a version before 0.3.7, Team Lead sends each open member one message, by its old name. With that message the chat takes its new name. Chats and history stay.
+
+Every chat is named by its role and the folder of the project, such as `QA (my-project)`, so that two projects on one computer can each have a team. A member that you rename gets this name back with its next message. Any chat on this computer can send Team Lead a message by its name, `Team Lead (my-project)`, such as a new task.
 
 Do not copy `_memory/` or the plans folder. They belong to the project they were made in.
 
@@ -50,6 +52,7 @@ The component never changes permissions. Without a rule in the project's setting
 Delete this folder, and `_memory/team/`. Memory goes on without it. The chats stay, as ordinary chats.
 
 ## Known limits
+- Two projects whose folders have the same name also have the same chat names, and their messages can still reach the wrong team.
 - After a window reload a member sleeps until its tab is shown. Ask Team Lead to wake the team, or click the tab.
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
 - Not following that Stop hook needs Claude Code 2.1.287 or newer, and an organization that manages Claude Code can turn it off. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
