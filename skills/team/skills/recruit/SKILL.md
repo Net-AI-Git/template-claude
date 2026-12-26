@@ -11,6 +11,7 @@ Every member is a permanent chat of its own, in its own tab. One command creates
 ## Procedure
 ### Step 1: who is missing
 Compare the members with ListAgents. `<command> roster` lists them as they are now. `<command>` is the one after `Command:` at the start of the chat.
+- Compare the whole name, with the project. The same role with another project behind it is a member of another team, and does not count.
 - On the list, and not in ListAgents or there only as `Remote Control`: asleep. It keeps its role and its history. Only an `interactive` row is a chat that is up on this computer.
 - Not on the list: not created yet.
 - Another member of a role that exists: ask the user first, and name the task that waits and the members that are busy. The name gets the next number, such as `AI Engineer 2`.

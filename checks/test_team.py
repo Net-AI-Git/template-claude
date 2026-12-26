@@ -45,7 +45,7 @@ class TeamTest(unittest.TestCase):
 
     def test_the_first_line_gives_the_chat_its_role_and_name(self):
         answer = self.join("QA", "chat-1")
-        self.assertEqual(answer["sessionTitle"], "QA")
+        self.assertEqual(answer["sessionTitle"], f"QA ({self.project.name})")
         self.assertIn("# You are QA, at Staff level, in this project's team", answer["additionalContext"])
         self.assertIn("Only Team Lead asks the user", answer["additionalContext"])
         self.assertIn("chat: chat-1", (self.team / "qa.md").read_text())
@@ -72,19 +72,35 @@ class TeamTest(unittest.TestCase):
 
     def test_a_second_engineer_gets_a_number(self):
         self.join("AI Engineer", "chat-1")
-        self.assertEqual(self.join("ai engineer  2", "chat-2")["sessionTitle"], "AI Engineer 2")
+        self.assertEqual(self.join("ai engineer  2", "chat-2")["sessionTitle"], f"AI Engineer 2 ({self.project.name})")
         self.assertEqual(sorted(path.name for path in self.team.iterdir()), ["ai-engineer-2.md", "ai-engineer.md"])
 
     def test_there_is_one_lead(self):
         self.join("Team Lead", "lead")
         self.assertIn("There is no role named Team Lead 2", self.join("Team Lead 2", "chat-1")["additionalContext"])
 
-    def test_the_chat_of_the_lead_has_a_name_that_messages_reach(self):
-        """Claude Code 2.1.358 delivers no message to a chat named Team Lead."""
-        joined, opened = self.join("Team Lead", "lead"), self.hook("SessionStart", "lead", source="resume")
-        self.assertEqual((joined["sessionTitle"], opened["sessionTitle"]), ("Team Leader", "Team Leader"))
-        self.assertIn("named Team Leader", self.join("QA", "qa")["additionalContext"])
-        self.assertIn("named Team Leader", self.hook("PreToolUse", "qa", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
+    def test_every_chat_is_named_by_its_role_and_its_project(self):
+        """Two projects with a team can be open on one computer, and Claude Code delivers a message by the name of the chat."""
+        def called(role):
+            return f"{role} ({self.project.name})"
+        for role in ROLES:
+            joined, opened = self.join(role, role), self.hook("SessionStart", role, source="resume")
+            self.assertEqual((joined["sessionTitle"], opened["sessionTitle"]), (called(role), called(role)))
+            self.assertIn(f"Yours is `{called(role)}`", opened["additionalContext"])
+            self.assertNotRegex(opened["additionalContext"], r"Team Leader|\{(project|chat)\}")
+        self.assertIn(f"named `{called('Team Lead')}`", opened["additionalContext"])
+        self.assertIn(called("Team Lead"), self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
+        self.assertIn(f"- {called('QA')}, chat QA", self.command("roster").stdout.decode("utf-8"))
+
+    def test_an_open_chat_with_an_old_name_gets_the_new_one_with_its_next_message(self):
+        self.join("QA", "qa")
+        called = f"QA ({self.project.name})"
+        for prompt in ("Go on.", '<cross-session-message from="x">\nCheck this.\n</cross-session-message>'):
+            answer = self.hook("UserPromptSubmit", "qa", prompt=prompt, session_title="QA")
+            self.assertEqual((answer["sessionTitle"], "## Your role: QA" in answer["additionalContext"]), (called, True))
+            self.assertEqual("send the result to its sender" in answer["additionalContext"], prompt.startswith("<"))
+            self.assertNotIn("sessionTitle", self.hook("UserPromptSubmit", "qa", prompt=prompt, session_title=called))
+        self.assertEqual(self.hook("UserPromptSubmit", "other", prompt="Go on.", session_title="QA"), {})
 
     def sync(self, chat, minutes_later=0):
         stamp = self.project / "_memory" / "local" / "last-sync"
@@ -149,7 +165,7 @@ class TeamTest(unittest.TestCase):
 
     def test_a_block_that_the_editor_puts_first_does_not_hide_the_role(self):
         block = "<browser_instruction># A tool\n\nTeam role: QA\n1. text</browser_instruction>\n"
-        self.assertEqual(self.hook("UserPromptSubmit", "chat-1", prompt=f"{block}<ide_file a='1'>x</ide_file>\nTeam role: Team Lead\nSet up.")["sessionTitle"], "Team Leader")
+        self.assertEqual(self.hook("UserPromptSubmit", "chat-1", prompt=f"{block}<ide_file a='1'>x</ide_file>\nTeam role: Team Lead\nSet up.")["sessionTitle"], f"Team Lead ({self.project.name})")
         for message in (f"{block}Hello", f'{block}<cross-session-message from="x">\nhi\n</cross-session-message>\nTeam role: QA', "<b>Team role: QA"):
             self.assertEqual(self.hook("UserPromptSubmit", "other", prompt=message), {}, message)
 
@@ -169,12 +185,12 @@ class TeamTest(unittest.TestCase):
         self.join("AgentOps", "chat-1")
         compacted, opened = (self.hook("SessionStart", "chat-1", source=source) for source in ("compact", "resume"))
         self.assertIn("## Your role: AgentOps", compacted["additionalContext"])
-        self.assertEqual((compacted.get("sessionTitle"), opened["sessionTitle"]), (None, "AgentOps"))
+        self.assertEqual((compacted.get("sessionTitle"), opened["sessionTitle"]), (None, f"AgentOps ({self.project.name})"))
 
     def test_the_lead_sees_who_is_in_the_team(self):
         self.join("QA", "chat-1")
         text = self.join("Team Lead", "chat-2")["additionalContext"]
-        self.assertIn("- QA (chat chat-1", text)
+        self.assertIn(f"- QA ({self.project.name}), chat chat-1", text)
         self.assertRegex(text, r"Not in the team yet: AI Researcher, .*Memory and Docs")
 
     # the language of the chats
@@ -254,7 +270,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual((len(self.created), self.shown), (3, ["id-QA", "id-Customer"]))
 
     def test_open_creates_one_chat_for_a_name_given_twice(self):
-        self.assertEqual((self.open("QA", "qa", " QA "), self.created), (0, ["QA"]))
+        self.assertEqual((self.open("QA", "qa", " QA ", f"QA ({self.project.name})"), self.created), (0, ["QA"]))
 
     def test_a_member_that_cannot_be_read_is_not_replaced(self):
         self.join("QA", "qa")
@@ -266,6 +282,7 @@ class TeamTest(unittest.TestCase):
 
         def joins_and_fails(arguments, **options):
             self.hook("UserPromptSubmit", arguments[arguments.index("--session-id") + 1], prompt=options["input"].decode())
+            self.assertEqual(arguments[arguments.index("--name") + 1], f"QA ({self.project.name})")
             self.assertIn("name: QA", (self.team / "qa.md").read_text())
             return mock.Mock(returncode=1, stdout=b"")
         for run, problem in ((joins_and_fails, "exit code 1"), (FileNotFoundError("no such program"), "no such program")):
@@ -300,7 +317,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(([path.name for path in self.team.glob("*.md")], self.shown), (["customer.md"], ["id-Customer"]))
 
     def test_open_refuses_names_that_are_not_members(self):
-        for name in ("Team Lead", "Team Lead 2", "Wizard"):
+        for name in ("Team Lead", "Team Lead 2", "Wizard", "QA (another project)"):
             result = self.command("open", name)
             self.assertEqual((result.returncode, self.team.exists()), (1, False))
             self.assertIn(b"nothing was opened", result.stderr)
@@ -327,6 +344,15 @@ class TeamTest(unittest.TestCase):
 
     def registered(self):
         return json.loads((TEAM / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+
+    def test_disorder_in_the_memory_reaches_memory_and_docs_as_a_task(self):
+        texts = {role: self.join(role, f"chat-{number}")["additionalContext"] for number, role in enumerate(ROLES)}
+        for role, text in texts.items():
+            self.assertIn("`owner: Memory and Docs` in the header", text, role)
+        self.assertRegex(texts["Team Lead"], r"disorder in the memory goes to Memory and Docs[^\n]*approve it by handing it over[^\n]*do not ask the user which record holds")
+        text = texts["Memory and Docs"]
+        self.assertNotIn("A contradiction goes to Team Lead", text)
+        self.assertRegex(text, r"first with the members who wrote the records[\s\S]*Team Lead gets only")
 
     def test_the_module_knows_a_member_by_the_first_line_of_its_role(self):
         """The module sees no session of ours, only the text that the hook gave the chat."""
@@ -364,7 +390,7 @@ class TeamTest(unittest.TestCase):
     def test_launcher(self):
         self.join("QA", "chat-1")
         result = subprocess.run([shutil.which("bash"), (TEAM / "bin" / "team").as_posix(), "roster"], capture_output=True, env=self.env, cwd=self.project)
-        self.assertIn(b"- QA (chat chat-1", result.stdout, result.stderr)
+        self.assertIn(f"- QA ({self.project.name}), chat chat-1".encode(), result.stdout, result.stderr)
 
     # the component itself
 
