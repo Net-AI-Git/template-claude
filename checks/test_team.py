@@ -27,9 +27,9 @@ class TeamTest(unittest.TestCase):
         MemoryTest.setUp(self)
         self.team = self.project / "_memory" / "team"
 
-    def hook(self, name, chat, component=TEAM, **event):
+    def hook(self, name, chat, component=TEAM, command="hook", **event):
         event = {"hook_event_name": name, "session_id": chat, "cwd": str(self.project), **event}
-        result = subprocess.run([PYTHON, str(component / "bin" / "team.py"), "hook"], input=json.dumps(event).encode("utf-8"), capture_output=True,
+        result = subprocess.run([PYTHON, str(component / "bin" / "team.py"), command], input=json.dumps(event).encode("utf-8"), capture_output=True,
                                 cwd=self.project, env={**self.env, "CLAUDE_PROJECT_DIR": str(self.project)})
         self.assertEqual((result.returncode, result.stderr), (0, b""))
         output = json.loads(result.stdout or b"{}")
@@ -85,6 +85,19 @@ class TeamTest(unittest.TestCase):
         self.assertEqual((joined["sessionTitle"], opened["sessionTitle"]), ("Team Leader", "Team Leader"))
         self.assertIn("named Team Leader", self.join("QA", "qa")["additionalContext"])
         self.assertIn("named Team Leader", self.hook("PreToolUse", "qa", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
+
+    def test_the_tasks_are_synced_in_the_background_for_the_lead_only_and_not_at_every_message(self):
+        self.join("Team Lead", "lead")
+        self.join("QA", "qa")
+        sync = lambda chat: self.hook("UserPromptSubmit", chat, command="sync", prompt="Hello").get("additionalContext", "")
+        self.assertEqual(sync("qa"), "")
+        self.assertIn("GitHub: nothing was synced", sync("lead"))  # the project of this check has no repository on GitHub
+        self.assertEqual(sync("lead"), "")
+        stamp = self.project / "_memory" / "local" / "last-sync"
+        os.utime(stamp, (stamp.stat().st_mtime - 601,) * 2)
+        self.assertIn("GitHub: nothing was synced", sync("lead"))
+        hooks = json.loads((TEAM / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"][0]["hooks"]
+        self.assertEqual([hook["command"].split()[-1] for hook in hooks if hook.get("async")], ["sync"])  # otherwise every message waits for GitHub
 
     def test_a_damaged_file_takes_the_role_from_nobody(self):
         self.join("Team Lead", "lead")

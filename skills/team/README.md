@@ -15,6 +15,9 @@ The chat of Team Lead is named `Team Leader`, because Claude Code delivers no me
 
 Do not copy `_memory/` or the plans folder. They belong to the project they were made in.
 
+## Tasks and GitHub
+While you work with Team Lead, its chat brings the tasks and the GitHub Issues of the project in line, in the background and at most every 10 minutes. What changed reaches Team Lead with your next message. **The first sync opens an Issue for every open task in the plans folder.** The README of `memory` says how a sync works.
+
 ## The roles
 Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, QA, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
 

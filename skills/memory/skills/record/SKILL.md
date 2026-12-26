@@ -14,7 +14,7 @@ One record per event, written the moment it happens. A chat can be compacted or 
 | Something was decided, and others need to know | `decision` | `Why:` and, when there was one, `Rejected:` |
 | A change was finished and checked | `change` | `Checked:` and `Not checked:` |
 | Work stops here and someone else continues | `handoff` | `Done:`, `State:`, `Next:`, `Open:` |
-| A new task or idea | `task` | What is needed and why |
+| A new task, bug or idea | `task` | What is needed and why |
 
 A lasting rule or preference goes to Claude's built-in memory, as always. When it came out of a decision, record the decision once and let the built-in memory point to it.
 
@@ -33,7 +33,10 @@ EOF
 - `--replaces <id>` on a decision that changes an earlier one. The old record stays.
 - `--to <who>` on a handoff. `--closes <id>` when a handoff was picked up: with `--to`, the work moves on; without it, the work is finished.
 - `list <kind>` shows the titles, `list <kind> --all` also the replaced and closed ones.
-- A task is a plan document in the plans folder. Its `state:` line is edited there: idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped.
+- A task is a plan document in the plans folder, and an Issue on GitHub with the same title, text and state. `new task` opens both.
+- `--follows <task>` on a task or bug that continues another one. Writing `#7` in the text does the same.
+- `state <task> <state>` moves a task: idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped. `next <task> ...` puts tasks first in the queue.
+- `sync` brings documents and Issues in line, in both directions. "To settle" means that both sides changed the same part: merge it into the document, then `sync <task> --settled`.
 
 ## Length
 A title that can be understood alone, then two to eight lines. Name files and ids instead of copying their content.
@@ -41,6 +44,7 @@ A title that can be understood alone, then two to eight lines. Name files and id
 ## Gotchas
 - A quote of the user in another language is translated, and marked as translated.
 - "Checked" is only what was run and seen. The rest goes under `Not checked:`.
+- Everyone who can open the repository can read a task. In a public one, that is everybody.
 - A handoff is read by someone without this chat: full paths, branch, what is not saved yet.
 
 ## Hard Prohibitions
