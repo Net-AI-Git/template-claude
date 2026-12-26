@@ -12,8 +12,10 @@
 6. [`06-observability.md`](06-observability.md) — Phase 4: how code calls `ObservabilityRepository` — decorator, errors, filterable facts, context propagation, configuration. Apply when **writing or hardening any function**.
 
 Actions requiring explicit approval — editing `observability_repository.py`, `tracing_repository.py` or Docker files,
-`git commit`, `git push`, discarding uncommitted changes (`git reset --hard`, `git checkout --`, `git restore`), and deleting
+discarding uncommitted changes (`git reset --hard`, `git checkout --`, `git restore`), and deleting
 anything, locally or on GitHub — are enforced by `permissions.ask` in `.claude/settings.json`; `pip install` is blocked by `permissions.deny`.
+Commits and pushes are free on a branch in a worktree and ask anywhere else. Merging a pull request and pushing to `main` or `develop` ask, and a push
+by force is denied — by [`hooks/git_guard.py`](../hooks/git_guard.py).
 How a Docker file is written is [`21-docker.md`](21-docker.md).
 
 ## Vocabulary — resolved by structure, never by name

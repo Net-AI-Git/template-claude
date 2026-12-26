@@ -31,7 +31,7 @@ Harness Engineer keeps up with Claude Code: it reads the official documentation,
 | A chat keeps its role after compaction and when it is opened again | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
 
-The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text.
+The component never changes permissions. Without a rule or a hook in the project's settings, nothing stops a merge into the main branch except the role text.
 
 ## What is where
 | Place | Content |
