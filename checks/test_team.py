@@ -328,6 +328,15 @@ class TeamTest(unittest.TestCase):
     def registered(self):
         return json.loads((TEAM / "hooks" / "hooks.json").read_text(encoding="utf-8"))
 
+    def test_disorder_in_the_memory_reaches_memory_and_docs_as_a_task(self):
+        texts = {role: self.join(role, f"chat-{number}")["additionalContext"] for number, role in enumerate(ROLES)}
+        for role, text in texts.items():
+            self.assertIn("`owner: Memory and Docs` in the header", text, role)
+        self.assertRegex(texts["Team Lead"], r"disorder in the memory goes to Memory and Docs[^\n]*do not ask the user which record holds")
+        text = texts["Memory and Docs"]
+        self.assertNotIn("A contradiction goes to Team Lead", text)
+        self.assertRegex(text, r"first with the members who wrote the records[\s\S]*Team Lead gets only")
+
     def test_the_module_knows_a_member_by_the_first_line_of_its_role(self):
         """The module sees no session of ours, only the text that the hook gave the chat."""
         [module] = self.registered()["modules"]
