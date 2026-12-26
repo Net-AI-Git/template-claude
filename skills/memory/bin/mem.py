@@ -335,13 +335,14 @@ def synced_line(agreed: dict) -> str:
 
 
 def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> list:
-    """Brings these tasks in line with their Issues, or without names all of them, and takes in new Issues. Returns what happened, a line for each."""
+    """Brings these tasks in line with their Issues, or without names all of them, and takes in new Issues. Returns what happened, a line for each.
+    The places in the order are written for all tasks every time, because one change moves the others."""
     issues, lock = github(), root / FOLDER / "local" / "sync.lock"
     if not take_lock(lock):
         return ["GitHub: another sync is running. The documents are saved, and the next sync takes them"]
     try:
         repository = issues.origin(root)
-        found = {} if names else issues.fetch_all(root, repository)
+        found = issues.fetch_all(root, repository)
         lines = [] if names else take_new_issues(root, repository, found)
         everything = tasks(root)
         shared = shared_issues(everything, repository)
@@ -350,7 +351,7 @@ def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> 
             if number_in(repository, task) not in shared and (not names or task["path"].name in names):
                 lines += sync_task(root, repository, task["path"], found, is_settled)
                 lines += [] if names else merged_and_open(root, task)
-        return lines
+        return lines + show_order(root, repository, found, shared)
     except issues.GitHubError as error:
         return [f"{NOT_SYNCED}: {error}. The documents are saved"]
     finally:
@@ -451,6 +452,22 @@ def write_back(path: Path, compared: dict, taken: dict, agreed: dict) -> list:
     fields = {"state": new["state"]} if new["state"] != current["state"] else {}
     change_document(path, body, **fields, synced=synced_line({**agreed_with(task), **{part: value for part, value in agreed.items() if part not in late}}))
     return late
+
+
+def show_order(root: Path, repository: dict, found: dict, shared: dict) -> list:
+    """Each Issue shows the place that the chats see. Returns only what failed."""
+    issues, everything, lines = github(), tasks(root), []
+    places = {task["path"]: place for place, task in enumerate(queue(everything), 1)}
+    for task in everything:
+        number = number_in(repository, task)
+        if not number or number in shared:
+            continue
+        labels = found[number]["labels"] if number in found else []  # an Issue that this sync opened has no place yet
+        try:
+            issues.show_place(root, repository, number, labels, places.get(task["path"], 0))
+        except issues.GitHubError as error:
+            lines.append(f"GitHub: {one_line(task['title'])}: its place in the order was not written: {error}")
+    return lines
 
 
 def merged_and_open(root: Path, task: dict) -> list:
@@ -702,7 +719,7 @@ def command_next(root: Path, options: "argparse.Namespace") -> None:
     for place, path in enumerate([*chosen, *placed], 1):
         change_document(path, order=str(place))
     lines, upcoming = queue_lines(tasks(root))
-    print("\n".join([*lines, *upcoming]))
+    print("\n".join([*lines, *upcoming, *sync_with_github(root, [path.name for path in chosen])]))
 
 
 def command_sync(root: Path, options: "argparse.Namespace") -> None:

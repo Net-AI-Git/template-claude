@@ -10,6 +10,7 @@ from pathlib import Path
 PARTS = ("title", "text", "state")
 CLOSED = {"done": "completed", "dropped": "not planned"}
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")  # in a public repository anyone can open an Issue
+PLACE = re.compile(r"order: [0-9]+", flags=re.IGNORECASE)  # the label with the place of a task
 SILENT_AT = "@\u200b"  # with this invisible character after it, GitHub sees no name and notifies nobody
 FIELDS = "{number, title, body, state, state_reason, author_association, url: .html_url, labels: [.labels[].name]}"
 
@@ -109,7 +110,8 @@ def with_label(root: Path, repository: dict, label: str, *arguments: str, text: 
     except GitHubError as error:
         if f"'{label}' not found" not in str(error):
             raise
-    gh(root, "label", "create", label, "--repo", repository["full"], "--description", "State of a task", "--color", "C5DEF5")
+    description, color = ("Place of a task in the order, 1 comes first", "5319E7") if PLACE.fullmatch(label) else ("State of a task", "C5DEF5")
+    gh(root, "label", "create", label, "--repo", repository["full"], "--description", description, "--color", color)
     return gh(root, *arguments, text=text)
 
 
@@ -135,6 +137,16 @@ def change_issue(root: Path, repository: dict, issue: dict, sent: dict, state: s
             gh(root, "issue", "reopen", *where)
         if state in CLOSED:
             gh(root, "issue", "close", *where, "--reason", CLOSED[state])
+
+
+def show_place(root: Path, repository: dict, number: str, labels: list, place: int) -> None:
+    """Leaves one label with this place on the Issue, or none for 0. It is only written: nothing reads a place from GitHub."""
+    wanted = f"order: {place}" if place else ""
+    outdated = [label for label in labels if PLACE.fullmatch(label) and label.lower() != wanted]
+    changes = ["--remove-label", ",".join(outdated)] if outdated else []
+    changes += ["--add-label", wanted] if wanted and wanted not in map(str.lower, labels) else []
+    if changes:
+        with_label(root, repository, wanted, "issue", "edit", number, "--repo", repository["full"], *changes)
 
 
 def is_merged(root: Path, pull_request: str) -> bool:

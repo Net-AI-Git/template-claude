@@ -115,7 +115,7 @@ class TaskTest(unittest.TestCase):
 
     def test_a_task_gets_an_issue_that_holds_its_text_and_nothing_else(self):
         path, issue = self.synced()
-        self.assertEqual((issue["title"], issue["body"], issue["labels"], issue["state"]), ("a", "First text.", ["approved"], "open"))
+        self.assertEqual((issue["title"], issue["body"], issue["labels"], issue["state"]), ("a", "First text.", ["approved", "order: 1"], "open"))
         self.assertIn(f"\nissue: {URL}/issues/1\n", path.read_text(encoding="utf-8"))
         before, self.github.calls = path.read_text(encoding="utf-8"), []
         self.assertEqual((self.sync(), path.read_text(encoding="utf-8"), len(self.github.calls)), ("", before, 2))
@@ -124,11 +124,11 @@ class TaskTest(unittest.TestCase):
         path, issue = self.synced()
         path.write_text(path.read_text(encoding="utf-8").replace("state: approved", "state: In-progress").replace("# a", "# b").replace("First", "Second"), encoding="utf-8")
         self.assertIn("Sent to GitHub: b: title, text, state", self.sync())
-        self.assertEqual((issue["title"], issue["body"], issue["labels"]), ("b", "Second text.", ["in progress"]))
+        self.assertEqual((issue["title"], issue["body"], issue["labels"]), ("b", "Second text.", ["order: 1", "in progress"]))
         for state, reason in (("done", "completed"), ("dropped", "not_planned"), ("approved", None)):
             self.mem.change_document(path, state=state)
             self.sync("a.md")
-            self.assertEqual((issue["state_reason"], issue["labels"]), (reason, [] if reason else ["approved"]))
+            self.assertEqual((issue["state_reason"], issue["labels"]), (reason, [] if reason else ["approved", "order: 1"]))
         self.assertEqual(self.sync(), "")
 
     def test_a_name_in_a_task_notifies_nobody_and_both_sides_stay_equal(self):
@@ -156,7 +156,7 @@ class TaskTest(unittest.TestCase):
         self.assertIn("Taken from GitHub: a: title, text, state, approved -> on hold", self.sync())
         text = path.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\nstate: on hold\nowner: QA\n") and text.endswith("---\nA note.\n# b\nFirst text.\n\nAdded at the end, see #7\n"), text)
-        self.assertEqual(issue["labels"], ["on hold", "help wanted"])
+        self.assertEqual(issue["labels"], ["on hold", "help wanted", "order: 1"])
         for change, state in (({"state": "closed", "state_reason": "completed"}, "done"), ({"state": "open"}, "idea"), ({"state": "closed", "state_reason": "duplicate"}, "dropped")):
             issue.update(change)
             self.sync()
@@ -268,6 +268,44 @@ class TaskTest(unittest.TestCase):
         self.assertIn("1. approved: late (late.md)\n2. in progress: now (now.md)\n3. approved: early (early.md)\nNext: late (late.md)", self.mem.digest(self.root))
         with self.assertRaisesRegex(self.mem.MemError, "is not open"):
             self.mem.command_next(self.root, self.mem.parse_arguments(["next", "later"]))
+
+    def run_command(self, *arguments):
+        self.mem.COMMANDS[arguments[0]](self.root, self.mem.parse_arguments(arguments))
+
+    def places(self):
+        """The labels with a place, by the title of the Issue."""
+        return {issue["title"]: " ".join(label for label in issue["labels"] if label.startswith("order: ")) for issue in self.github.issues.values()}
+
+    def test_every_issue_shows_the_place_that_the_chats_see(self):
+        for name, state in (("a", "approved"), ("b", "approved"), ("c", "in progress"), ("d", "idea")):
+            self.write(name, state)
+        self.sync()
+        self.assertEqual(self.places(), {"a": "order: 2", "b": "order: 3", "c": "order: 1", "d": ""})
+        self.run_command("next", "b")
+        self.assertEqual(self.places(), {"a": "order: 3", "b": "order: 1", "c": "order: 2", "d": ""})
+        self.run_command("state", "b", "done")
+        self.assertEqual(self.places(), {"a": "order: 2", "b": "", "c": "order: 1", "d": ""})
+        next(issue for issue in self.github.issues.values() if issue["title"] == "c").update(state="closed", state_reason="completed")
+        self.sync()
+        self.assertEqual(self.places(), {"a": "order: 1", "b": "", "c": "", "d": ""})
+        self.github.calls = []
+        self.assertEqual((self.sync(), len(self.github.calls)), ("", 2))
+
+    def test_a_place_that_someone_changes_on_github_is_written_again_and_changes_nothing(self):
+        path, issue = self.synced(header="order: 1\n")
+        before = path.read_text(encoding="utf-8")
+        for labels in (["approved", "Order: 7", "help wanted", "order: by phone"], ["approved", "help wanted", "order: by phone"]):
+            issue["labels"] = labels
+            self.assertEqual((self.sync(), path.read_text(encoding="utf-8")), ("", before))
+            self.assertEqual(issue["labels"], ["approved", "help wanted", "order: by phone", "order: 1"])
+
+    def test_a_place_that_was_not_written_is_reported_and_written_by_the_next_sync(self):
+        self.synced()
+        self.write("b", "in progress")
+        self.github.broken = ("issue", "edit")
+        self.assertIn("GitHub: a: its place in the order was not written: no network", self.sync())
+        self.github.broken = ()
+        self.assertEqual((self.sync(), self.places()), ("", {"a": "order: 2", "b": "order: 1"}))
 
     def test_a_follow_up_shows_what_it_continues(self):
         self.synced(name="first")
