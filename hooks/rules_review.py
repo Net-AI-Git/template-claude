@@ -240,7 +240,8 @@ def parse_findings(result_text: str) -> list[dict] | None:
 
 def run_reviewer(cli: str, agent_name: str, agent: dict, rule: str, relative_path: str, content: str, lines: list[int]) -> list[dict] | None:
     command = [cli, "-p", reviewer_prompt(rule, relative_path, content, lines), "--agents", json.dumps({agent_name: agent}), "--agent", agent_name,
-               "--setting-sources", "user", "--output-format", "json", "--no-session-persistence", "--permission-mode", "dontAsk"]
+               "--setting-sources", "user", "--output-format", "json", "--no-session-persistence", "--permission-mode", "dontAsk",
+               "--settings", json.dumps({"disableAllHooks": True})]  # a Stop hook of the user may send the findings back as open questions, until the answer is empty
     try:
         completed = subprocess.run(command, cwd=PROJECT_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                    timeout=REVIEWER_TIMEOUT, env=dict(os.environ, RULES_REVIEW_RUNNING="1"))
@@ -340,13 +341,13 @@ def review(hook_input: dict) -> None:
     questions = [format_finding(relative_path, rule, finding) for (rule, relative_path, _, _), findings in zip(pairs, results) if findings
                  for finding in findings]
     failed = [f"{relative_path} × {rule}" for (rule, relative_path, _, _), findings in zip(pairs, results) if findings is None]
-    failure_note = f"Rule review: {len(failed)} of {len(pairs)} reviewers failed ({', '.join(failed)})." if failed else ""
+    failure_note = f"Rule review: {len(failed)} of {len(pairs)} reviewers gave no answer, so nobody checked: {', '.join(failed)}." if failed else ""
     if questions:
         reason = QUESTIONS_HEADER.format(model=agent["model"]) + "\n\n" + "\n".join(questions) + (f"\n\n{failure_note}" if failure_note else "")
         # context and not a block: of several blocks in one turn only the last counts, and the team component may drop it
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": reason}}))
     elif failure_note:
-        print(json.dumps({"systemMessage": failure_note}))
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": failure_note}}))
 
 
 def main() -> None:
