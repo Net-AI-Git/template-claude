@@ -1,6 +1,9 @@
 # Local, machine-specific Claude Code settings — never shared
 settings.local.json
 
+# Worktrees that Claude Code and the team make here
+worktrees/
+
 # VS Code extension installer (~86 MB binary, downloadable from Anthropic)
 *.vsix
 
