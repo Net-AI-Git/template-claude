@@ -1,7 +1,7 @@
 """Rule review hooks.
 
 `baseline` (UserPromptSubmit): records, for every git repository under the project, its HEAD and the content of each governed file
-that is already uncommitted — so the review sees only what changes during this turn, however it was changed.
+that is already uncommitted — so the review sees only what changes during this turn, however it was changed. A turn is open until `review` ends it.
 `review` (Stop): every governed file whose content differs from that baseline is diffed against it, and one `rule-reviewer` agent runs per
 (changed file, matching rule) pair, in parallel, on the agent's own model. Their findings go back to the main session as questions to
 weigh — the main session alone edits. A second round reviews only what the main session changed in response; no third round runs.
@@ -76,7 +76,10 @@ def matching_rules(relative_path: str, globs: dict[str, list[re.Pattern]]) -> li
 
 
 def relative_to_project(path: str) -> str | None:
-    relative = os.path.relpath(os.path.abspath(path), PROJECT_DIR).replace("\\", "/")
+    try:
+        relative = os.path.relpath(os.path.abspath(path), PROJECT_DIR).replace("\\", "/")
+    except ValueError:  # another drive, or a network path
+        return None
     return None if relative.startswith("../") else relative
 
 
@@ -100,6 +103,10 @@ def working_copy(relative_path: str | None) -> str:
 
 def written_copies_file(session_id: str) -> str:
     return os.path.join(session_dir(session_id), "written-copies")
+
+
+def open_turn_file(session_id: str) -> str:
+    return os.path.join(session_dir(session_id), "open-turn")
 
 
 def own_copies(hook_input: dict) -> set[str]:
@@ -202,8 +209,13 @@ def save_baseline(session_id: str, baseline_state: dict) -> None:
 
 
 def baseline(hook_input: dict) -> None:
-    save_baseline(hook_input["session_id"], capture_baseline())
-    write_round(hook_input["session_id"], 0)
+    session_id = hook_input["session_id"]
+    if os.path.isfile(open_turn_file(session_id)):  # a message in the middle of a turn: what was written before it still has to be reviewed
+        return
+    save_baseline(session_id, capture_baseline())
+    write_round(session_id, 0)
+    for turn_file in (written_copies_file(session_id), open_turn_file(session_id)):
+        open(turn_file, "w").close()
 
 
 def changed_lines(original: str | None, current: str) -> list[int]:
@@ -336,16 +348,23 @@ def turn_changes(baseline_state: dict, globs: dict[str, list[re.Pattern]], own: 
     return changes
 
 
-def review(hook_input: dict) -> None:
+def end_turn(hook_input: dict) -> None:
+    has_questions = review(hook_input)
+    if not has_questions and os.path.isfile(open_turn_file(hook_input["session_id"])):
+        os.remove(open_turn_file(hook_input["session_id"]))
+
+
+def review(hook_input: dict) -> bool:
+    """Whether the turn goes on, with questions of the reviewers."""
     session_id = hook_input["session_id"]
     baseline_state = load_baseline(session_id)
     if baseline_state is None:
         save_baseline(session_id, capture_baseline())
-        return
+        return False
     review_round = read_round(session_id) if hook_input.get("stop_hook_active") else 0
     write_round(session_id, review_round)
     if review_round >= MAX_ROUNDS_PER_TURN:
-        return
+        return False
     for repo in git_repos():
         if repo not in baseline_state["heads"]:
             baseline_state["heads"][repo] = starting_sha(repo)
@@ -358,11 +377,11 @@ def review(hook_input: dict) -> None:
         baseline_state["files"][relative_path] = current
     save_baseline(session_id, baseline_state)
     if not pairs:
-        return
+        return False
     cli = resolve_cli()
     if not cli:
         print(json.dumps({"systemMessage": "Rule review skipped: the claude CLI was not found."}))
-        return
+        return False
     agent_name, agent = load_agent()
     with ThreadPoolExecutor(max_workers=MAX_PARALLEL_REVIEWERS) as executor:
         results = list(executor.map(lambda pair: run_reviewer(cli, agent_name, agent, *pair), pairs))
@@ -376,6 +395,7 @@ def review(hook_input: dict) -> None:
         print(json.dumps({"decision": "block", "reason": reason}))
     elif failure_note:
         print(json.dumps({"systemMessage": failure_note}))
+    return bool(questions)
 
 
 def main() -> None:
@@ -385,7 +405,7 @@ def main() -> None:
         hook_input = json.load(sys.stdin)
     except ValueError:
         return
-    {"baseline": baseline, "review": review, "track-read": track_read, "require-rules": require_rules, "reset-rules": reset_rules}[sys.argv[1]](hook_input)
+    {"baseline": baseline, "review": end_turn, "track-read": track_read, "require-rules": require_rules, "reset-rules": reset_rules}[sys.argv[1]](hook_input)
 
 
 main()

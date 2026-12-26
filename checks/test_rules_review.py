@@ -67,11 +67,11 @@ class Chat:
             hook.require_rules({**self.event, "tool_input": {"file_path": str(folder / SERVICES / name)}})
         write(folder, name)
 
-    def reviewed(self):
+    def reviewed(self, finding=None):
         """Every reviewed file, with the lines that count as changed."""
         seen = {}
-        hook.run_reviewer = lambda cli, agent_name, agent, rule, path, content, lines: seen.update({path.replace(SERVICES + "/", ""): lines}) or []
-        hook.review(self.event)
+        hook.run_reviewer = lambda cli, agent_name, agent, rule, path, content, lines: seen.update({path.replace(SERVICES + "/", ""): lines}) or [finding] * bool(finding)
+        hook.end_turn(self.event)
         return seen
 
 
@@ -89,6 +89,39 @@ class ReviewTest(unittest.TestCase):
         two.write(TREES / "two", "b.py")
         self.assertEqual(set(one.reviewed()), {".claude/worktrees/one/a.py"})
         self.assertEqual(set(two.reviewed()), {".claude/worktrees/two/b.py"})
+
+    def test_a_worktree_that_a_chat_wrote_in_before_this_turn_is_not_its_own_any_more(self):
+        before = Chat("f")
+        before.write(TREES / "one", "a.py")
+        before.reviewed()
+        next_turn = Chat("f")
+        write(TREES / "one", "b.py")
+        self.assertEqual(next_turn.reviewed(), {})
+
+    def test_a_message_in_the_middle_of_a_turn_does_not_hide_what_was_written_before_it(self):
+        chat = Chat("h")
+        chat.write(TREES / "one", "a.py")
+        hook.baseline(chat.event)
+        self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/a.py"})
+        self.assertEqual(Chat("h").reviewed(), {})
+
+    def test_a_message_while_the_chat_answers_the_reviewers_does_not_hide_its_corrections(self):
+        chat = Chat("i")
+        chat.write(TREES / "one", "a.py")
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.reviewed(finding={"line": 1})
+        (TREES / "one" / SERVICES / "a.py").write_text("VALUE = 2\n")
+        hook.baseline(chat.event)
+        chat.event["stop_hook_active"] = True
+        self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/a.py"})
+
+    def test_a_chat_that_ends_its_turn_on_another_drive_still_gets_what_it_wrote(self):
+        for place in ("Q:\\elsewhere", "\\\\server\\share\\folder"):
+            chat = Chat("g")
+            chat.write(TREES / "one", "a.py")
+            chat.event["cwd"] = place
+            self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/a.py"}, place)
+            git(TREES / "one", "clean", "-fdq", SERVICES)
 
     def test_a_chat_that_stands_in_a_worktree_gets_that_one_also_for_a_shell_command(self):
         chat = Chat("b", TREES / "one" / "svc")
