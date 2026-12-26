@@ -35,7 +35,7 @@ EOF
 - `list <kind>` shows the titles, `list <kind> --all` also the replaced and closed ones.
 - A task is a plan document in the plans folder, and an Issue on GitHub with the same title, text and state. `new task` opens both.
 - `--follows <task>` on a task or bug that continues another one. Writing `#7` in the text does the same.
-- `state <task> <state>` moves a task: idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped. `next <task> ...` puts tasks first in the queue.
+- `state <task> <state>` moves a task: idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped. `next <task> ...` puts tasks first in the queue. The label `order: 2` on an Issue only shows the place, and changing it on GitHub changes nothing.
 - `sync` brings documents and Issues in line, in both directions. "To settle" means that both sides changed the same part: merge it into the document, then `sync <task> --settled`.
 
 ## Length
