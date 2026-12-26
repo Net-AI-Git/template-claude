@@ -137,6 +137,18 @@ class ReviewTest(unittest.TestCase):
         chat.write(TREES / "one", "b.py")
         self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/b.py"})
 
+    def test_what_a_message_asks_for_gets_both_rounds(self):
+        chat = Chat("m")
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.write(TREES / "one", "a.py")
+            chat.reviewed(finding={"line": 1})
+            chat.event["stop_hook_active"] = True
+            hook.baseline(chat.event)
+            chat.write(TREES / "one", "b.py")
+            chat.reviewed(finding={"line": 1})
+        (TREES / "one" / SERVICES / "b.py").write_text("VALUE = 2\n")
+        self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/b.py"})
+
     def test_a_message_while_the_last_reviewers_run_starts_the_count_again(self):
         chat = Chat("k")
         chat.answers_the_reviewers_twice(meanwhile=lambda: hook.baseline(chat.event))
