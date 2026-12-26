@@ -19,6 +19,8 @@ test('only the chat of a member is not sent to the question window', async ($, o
     await $.classic.SessionStart({ source: 'resume' })
     expect(await answers(ASK)).toBe(dropped ? undefined : ASK)
     expect(await answers('Fix what the rule requires.')).toBe('Fix what the rule requires.')
+    stop = { block: ASK, additionalContext: ['Rule reviewers raised this.'] }
+    expect((await $.classic.Stop({ stop_hook_active: false })).additionalContext).toEqual(['Rule reviewers raised this.'])
   }
 
   context = {}

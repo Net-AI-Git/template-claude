@@ -124,7 +124,7 @@ class MemoryTest(unittest.TestCase):
         self.assertEqual(json.loads(first), {"permissions": {"allow": ["Read"]}, "autoMemoryDirectory": (self.project / "_memory" / "auto").as_posix()})
         self.hook("SessionStart", source="startup")
         self.assertEqual((folder / "settings.local.json").read_text(encoding="utf-8"), first)
-        self.assertIn("docs/plans/try-it.md", self.mem("new", "task", "Try it", text="Because."))
+        self.assertIn("docs/plans/try-it/try-it.md", self.mem("new", "task", "Try it", text="Because."))
 
     def test_another_memory_folder_is_left_alone(self):
         (self.project / ".claude").mkdir()
@@ -318,7 +318,7 @@ class MemoryTest(unittest.TestCase):
     def test_tasks_come_from_the_plans_folder(self):
         self.hook("SessionStart", source="startup")
         path = Path(self.mem("new", "task", "Build the report", text="Users ask for it.").splitlines()[0])
-        self.assertEqual(path, self.project / "plans" / "build-the-report.md")
+        self.assertEqual(path, self.project / "plans" / "build-the-report" / "build-the-report.md")
         self.assertIn("Ideas not planned yet: 1", self.mem("digest"))
         self.assertIn("Build the report: idea -> in progress", self.mem("state", "build", "in progress"))
         self.assertEqual(self.mem("list", "task"), "1. in progress: Build the report (build-the-report.md)")

@@ -203,6 +203,12 @@ Say these out loud rather than pretending they are solved:
   after the content was composed — and after `/compact` it is gone until a matching file is touched
   again. The `require-rules` hook and `01-teach-lesson.md` Section 2 cover this; the latter is the
   reason that file stays unscoped.
+- **Git LFS and our `pre-push` hook.** A repository has room for one `pre-push` hook. When git LFS starts in a repository
+  that already has ours, it cannot add its own, and `git push` sends the commits without the large files — from the user's own
+  terminal too. GitHub refuses such a push with an error; another server may take it and say nothing. Fallback:
+  `git lfs push --all origin`, then push again. To settle it for good, `git lfs update --force` puts the LFS hook in the place of
+  ours: the large files go along again, and git no longer refuses what a chat pushes in that repository. Do not add the LFS line
+  to our hook by hand — the next chat that starts writes the hook anew.
 
 ## Reuse across repositories
 
@@ -222,6 +228,15 @@ they would fire on coincidentally-shaped directories.
 cloned directly into `.claude/` in every project it is used in. Updates travel by `git pull` inside
 this directory. A change made here reaches the other projects by being pushed and pulled, never
 through anything the host project does.
+
+**Directly after an update, before anyone works, put the git hooks in.** In Git Bash, from the project folder:
+
+```
+CLAUDE_PROJECT_DIR="$PWD" sh .claude/hooks/git/install.sh
+```
+
+New permissions in `settings.json` reach open chats at once, but the hooks are put in only when a chat starts. In between, an open
+chat can push straight into `main` without a question.
 
 **The host repository ignores this directory entirely.** It records no gitlink, no `.gitmodules` and
 no files — `.claude/` belongs in the host's `.gitignore`. A gitlink there would pin a commit nobody

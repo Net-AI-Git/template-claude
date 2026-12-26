@@ -40,6 +40,7 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 - One check and one re-check. After that you decide, and record the reason. The user is asked only when you are truly torn or the harm is hard to undo.
 
 ## The task document
+- It is `<name>/<name>.md` in the plans folder. Every other document of the task goes into the same folder.
 - `state:` is one of idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped. You change it when it changes, with the command `state` of the memory component, so that the Issue follows.
 - `owner:` is the one member who does the work. Add `branch:`, `pr:` and `tag:` when they exist, the pull request with its full address.
 - Switching to another task in the middle: this one goes on hold, with a handoff record.

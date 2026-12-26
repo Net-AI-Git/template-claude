@@ -96,7 +96,8 @@ class TaskTest(unittest.TestCase):
         return "\n".join(self.mem.sync_with_github(self.root, names, **options))
 
     def write(self, name="a", state="approved", text="First text.", header=""):
-        path = self.root / "plans" / f"{name}.md"
+        path = self.root / "plans" / name / f"{name}.md"
+        path.parent.mkdir(exist_ok=True)
         path.write_text(f"---\nstate: {state}\n{header}---\n# {name}\n{text}\n", encoding="utf-8")
         return path
 
@@ -169,7 +170,7 @@ class TaskTest(unittest.TestCase):
         self.github.add("Ready", labels=["Approved"])
         self.github.add("Old", state="closed")
         self.assertIn("New from GitHub: approved: Ready (ready.md)", self.sync())
-        self.assertIn("state: idea", (self.root / "plans" / "same-1.md").read_text(encoding="utf-8"))
+        self.assertIn("state: idea", (self.root / "plans" / "same-1" / "same-1.md").read_text(encoding="utf-8"))
         self.assertEqual((len(list((self.root / "plans").iterdir())), self.sync()), (3, ""))
 
     # nothing is lost
@@ -252,10 +253,65 @@ class TaskTest(unittest.TestCase):
 
     def test_two_documents_with_one_issue_are_left_alone(self):
         path, issue = self.synced()
-        shutil.copy(path, path.with_name("b.md"))
+        self.write("b").write_bytes(path.read_bytes())
         self.edit(path, "First text.", "Second text.")
         self.assertIn("a.md and b.md name the same Issue, 1", self.sync())
         self.assertEqual(issue["body"], "First text.")
+
+    # a folder for each task
+
+    def test_another_document_in_the_folder_of_a_task_is_no_task(self):
+        path = self.write()
+        for other in (path.with_name("design.md"), self.root / "plans" / "research" / "notes.md"):
+            other.parent.mkdir(exist_ok=True)
+            other.write_text("---\nstate: approved\n---\n# Not a task\n", encoding="utf-8")
+        self.sync()
+        self.assertEqual(([issue["title"] for issue in self.github.issues.values()], [task["title"] for task in self.mem.tasks(self.root)]), (["a"], ["a"]))
+
+    def flat(self, name, state, header=""):
+        """A document as versions before 0.4.0 wrote it."""
+        path = self.root / "plans" / f"{name}.md"
+        path.write_bytes(f"---\r\nstate: {state}\r\n{header}---\r\n# {name}\r\nText.\r\n".replace("\r\n", "\r\n" if name == "windows" else "\n").encode("utf-8"))
+        return path
+
+    def seen(self):
+        return self.mem.digest(self.root), [self.mem.task_line(task, self.mem.tasks(self.root)) for task in self.mem.tasks(self.root)], self.sync(), self.places()
+
+    def test_documents_of_an_earlier_version_move_into_folders_and_nothing_else_changes(self):
+        for name, state, header in (("b", "approved", "order: 2\n"), ("a", "in progress", "order: 1\n"), ("a-b", "idea", ""), ("old", "done", ""), ("windows", "on hold", "")):
+            self.flat(name, state, header)
+        plan = self.root / "plans" / "plan-mode.md"
+        plan.write_text("# A plan of Claude Code", encoding="utf-8")
+        (self.root / "plans" / "b").mkdir()
+        (self.root / "plans" / "b" / "design.md").write_text("# Design", encoding="utf-8")
+        self.sync()
+        flat = {path.stem: path.read_bytes() for path in (self.root / "plans").glob("*.md") if path != plan}
+        before, count = self.seen(), len(self.github.issues)
+        with self.assertRaisesRegex(self.mem.MemError, "a task with this name exists"):
+            self.mem.new_task(self.root, "Old", "Again.")
+        for _ in range(2):
+            self.run_command("folders")
+            self.assertEqual((self.seen(), len(self.github.issues)), (before, count))
+            self.assertEqual({path.stem: path.read_bytes() for path in (self.root / "plans").glob("*/*.md") if path.stem == path.parent.name}, flat)
+            self.assertEqual([path.name for path in (self.root / "plans").iterdir() if path.is_file()], ["plan-mode.md"])
+
+    def test_a_move_that_broke_off_is_finished_and_another_text_is_never_overwritten(self):
+        for name in ("same", "other"):
+            old = self.flat(name, "approved")
+            self.write(name).write_bytes(old.read_bytes())
+        self.edit(old, "Text.", "Changed.")
+        self.run_command("folders")
+        self.assertEqual([path.name for path in (self.root / "plans").glob("*.md")], ["other.md"])
+        self.assertIn("Changed.", old.read_text(encoding="utf-8"))
+        self.assertIn("Text.", (self.root / "plans" / "other" / "other.md").read_text(encoding="utf-8"))
+
+    def test_no_document_moves_during_a_sync(self):
+        old = self.flat("a", "approved")
+        self.github.during["list"] = lambda: self.assertRaisesRegex(self.mem.MemError, "a sync is running", self.run_command, "folders")
+        self.sync()
+        self.assertTrue(old.is_file())
+        self.run_command("folders")
+        self.assertEqual((old.exists(), self.sync(), len(self.github.issues)), (False, "", 1))
 
     # order, ties and the reminder
 
