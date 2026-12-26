@@ -1,5 +1,5 @@
 {
   "name": "memory",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Project memory for every chat: records of decisions, changes and handoffs, and Claude's built-in memory, in one folder at the project root."
 }

@@ -23,6 +23,7 @@ SHOWN_ITEMS = 10
 CARD_CHARS = 1500
 START_TEXT_CHARS = 8000
 INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000
+NOT_SYNCED = "GitHub: nothing was synced"
 SYNC_LOCK_SECONDS = 600  # a sync that broke off must not stop the next ones for good
 
 
@@ -351,7 +352,7 @@ def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> 
                 lines += [] if names else merged_and_open(root, task)
         return lines
     except issues.GitHubError as error:
-        return [f"GitHub: nothing was synced: {error}. The documents are saved"]
+        return [f"{NOT_SYNCED}: {error}. The documents are saved"]
     finally:
         lock.unlink(missing_ok=True)
 

@@ -86,18 +86,29 @@ class TeamTest(unittest.TestCase):
         self.assertIn("named Team Leader", self.join("QA", "qa")["additionalContext"])
         self.assertIn("named Team Leader", self.hook("PreToolUse", "qa", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
 
+    def sync(self, chat, minutes_later=0):
+        stamp = self.project / "_memory" / "local" / "last-sync"
+        if minutes_later:
+            os.utime(stamp, (stamp.stat().st_mtime - minutes_later * 60,) * 2)
+        return self.hook("UserPromptSubmit", chat, command="sync", prompt="Hello").get("additionalContext", "")
+
     def test_the_tasks_are_synced_in_the_background_for_the_lead_only_and_not_at_every_message(self):
         self.join("Team Lead", "lead")
         self.join("QA", "qa")
-        sync = lambda chat: self.hook("UserPromptSubmit", chat, command="sync", prompt="Hello").get("additionalContext", "")
-        self.assertEqual(sync("qa"), "")
-        self.assertIn("GitHub: nothing was synced", sync("lead"))  # the project of this check has no repository on GitHub
-        self.assertEqual(sync("lead"), "")
-        stamp = self.project / "_memory" / "local" / "last-sync"
-        os.utime(stamp, (stamp.stat().st_mtime - 601,) * 2)
-        self.assertIn("GitHub: nothing was synced", sync("lead"))
+        self.assertEqual(self.sync("qa"), "")
+        self.assertIn("GitHub: nothing was synced", self.sync("lead"))  # the project of this check has no repository on GitHub
+        self.git(self.project, "init")
+        self.git(self.project, "remote", "add", "origin", "elsewhere")
+        self.assertEqual(self.sync("lead"), "")
+        self.assertIn("origin is not a repository on GitHub", self.sync("lead", minutes_later=11))
         hooks = json.loads((TEAM / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"][0]["hooks"]
         self.assertEqual([hook["command"].split()[-1] for hook in hooks if hook.get("async")], ["sync"])  # otherwise every message waits for GitHub
+
+    def test_a_project_without_github_hears_once_that_nothing_was_synced(self):
+        self.join("Team Lead", "lead")
+        self.assertIn("GitHub: nothing was synced", self.sync("lead"))
+        self.assertEqual([self.sync("lead", minutes_later=11) for _ in range(2)], ["", ""])
+        self.assertIn("GitHub: nothing was synced", self.mem("sync"))  # a command that someone runs still says it
 
     def test_a_damaged_file_takes_the_role_from_nobody(self):
         self.join("Team Lead", "lead")

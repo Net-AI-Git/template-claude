@@ -10,6 +10,7 @@ from pathlib import Path
 PARTS = ("title", "text", "state")
 CLOSED = {"done": "completed", "dropped": "not planned"}
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")  # in a public repository anyone can open an Issue
+SILENT_AT = "@\u200b"  # with this invisible character after it, GitHub sees no name and notifies nobody
 FIELDS = "{number, title, body, state, state_reason, author_association, url: .html_url, labels: [.labels[].name]}"
 
 
@@ -72,7 +73,7 @@ def side_of(issue: dict, agreed: str, states: list) -> dict:
             state = new[0] if len(new) == 1 else ""
         else:
             state = agreed if agreed and agreed not in CLOSED else "idea"  # without a label nothing changed, unless the Issue is new or was reopened
-    return {"title": " ".join(issue["title"].split()), "text": (issue["body"] or "").replace("\r\n", "\n").strip(), "state": state}
+    return {"title": " ".join(issue["title"].split()), "text": (issue["body"] or "").replace("\r\n", "\n").replace(SILENT_AT, "@").strip(), "state": state}
 
 
 def fingerprint(side: dict) -> dict:
@@ -95,6 +96,11 @@ def compare(document: dict, issue: dict, agreed: dict) -> tuple:
     return take, send, both
 
 
+def silent(text: str) -> str:
+    """Names without the notification. An address keeps its @, because the character would break the link."""
+    return re.sub(r"https?://[^\s)]+|(?<![A-Za-z0-9])@(?=\w)", lambda found: SILENT_AT if found[0] == "@" else found[0], text)
+
+
 def with_label(root: Path, repository: dict, label: str, *arguments: str, text: str = "") -> str:
     """Creates the label first when the repository does not have it."""
     try:
@@ -109,7 +115,7 @@ def with_label(root: Path, repository: dict, label: str, *arguments: str, text: 
 def open_issue(root: Path, repository: dict, side: dict) -> str:
     """The address of the new Issue."""
     return with_label(root, repository, side["state"], "issue", "create", "--repo", repository["full"], "--title", side["title"], "--body-file", "-",
-                      "--label", side["state"], text=side["text"])
+                      "--label", side["state"], text=silent(side["text"]))
 
 
 def change_issue(root: Path, repository: dict, issue: dict, sent: dict, state: str, states: list) -> None:
@@ -122,7 +128,7 @@ def change_issue(root: Path, repository: dict, issue: dict, sent: dict, state: s
         changes += ["--remove-label", ",".join(outdated)] if outdated else []
         changes += ["--add-label", state] if "state" in sent and state not in CLOSED and state not in map(str.lower, issue["labels"]) else []
     if changes:
-        with_label(root, repository, state, "issue", "edit", *where, *changes, text=sent.get("text", ""))
+        with_label(root, repository, state, "issue", "edit", *where, *changes, text=silent(sent.get("text", "")))
     if "state" in sent:
         if is_closed:
             gh(root, "issue", "reopen", *where)
