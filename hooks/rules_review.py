@@ -210,10 +210,10 @@ def save_baseline(session_id: str, baseline_state: dict) -> None:
 
 def baseline(hook_input: dict) -> None:
     session_id = hook_input["session_id"]
+    write_round(session_id, 0)
     if os.path.isfile(open_turn_file(session_id)):  # a message in the middle of a turn: what was written before it still has to be reviewed
         return
     save_baseline(session_id, capture_baseline())
-    write_round(session_id, 0)
     for turn_file in (written_copies_file(session_id), open_turn_file(session_id)):
         open(turn_file, "w").close()
 
@@ -383,9 +383,9 @@ def review(hook_input: dict) -> bool:
         print(json.dumps({"systemMessage": "Rule review skipped: the claude CLI was not found."}))
         return False
     agent_name, agent = load_agent()
+    write_round(session_id, review_round + 1)  # before the reviewers, so that a message that arrives while they run starts the count again
     with ThreadPoolExecutor(max_workers=MAX_PARALLEL_REVIEWERS) as executor:
         results = list(executor.map(lambda pair: run_reviewer(cli, agent_name, agent, *pair), pairs))
-    write_round(session_id, review_round + 1)
     questions = [format_finding(relative_path, rule, finding) for (rule, relative_path, _, _), findings in zip(pairs, results) if findings
                  for finding in findings]
     failed = [f"{relative_path} × {rule}" for (rule, relative_path, _, _), findings in zip(pairs, results) if findings is None]

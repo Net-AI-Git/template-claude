@@ -67,12 +67,27 @@ class Chat:
             hook.require_rules({**self.event, "tool_input": {"file_path": str(folder / SERVICES / name)}})
         write(folder, name)
 
-    def reviewed(self, finding=None):
+    def reviewed(self, finding=None, meanwhile=lambda: None):
         """Every reviewed file, with the lines that count as changed."""
         seen = {}
-        hook.run_reviewer = lambda cli, agent_name, agent, rule, path, content, lines: seen.update({path.replace(SERVICES + "/", ""): lines}) or [finding] * bool(finding)
+
+        def run_reviewer(cli, agent_name, agent, rule, path, content, lines):
+            meanwhile()
+            seen[path.replace(SERVICES + "/", "")] = lines
+            return [finding] * bool(finding)
+
+        hook.run_reviewer = run_reviewer
         hook.end_turn(self.event)
         return seen
+
+    def answers_the_reviewers_twice(self, meanwhile=lambda: None):
+        """Both rounds of review end with a finding, so the turn is open and the limit is reached. `meanwhile` happens while the second one runs."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.write(TREES / "one", "a.py")
+            self.reviewed(finding={"line": 1})
+            self.event["stop_hook_active"] = True
+            (TREES / "one" / SERVICES / "a.py").write_text("VALUE = 2\n")
+            self.reviewed(finding={"line": 1}, meanwhile=meanwhile)
 
 
 class ReviewTest(unittest.TestCase):
@@ -114,6 +129,25 @@ class ReviewTest(unittest.TestCase):
         hook.baseline(chat.event)
         chat.event["stop_hook_active"] = True
         self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/a.py"})
+
+    def test_a_message_after_the_last_round_starts_the_count_again(self):
+        chat = Chat("j")
+        chat.answers_the_reviewers_twice()
+        hook.baseline(chat.event)
+        chat.write(TREES / "one", "b.py")
+        self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/b.py"})
+
+    def test_a_message_while_the_last_reviewers_run_starts_the_count_again(self):
+        chat = Chat("k")
+        chat.answers_the_reviewers_twice(meanwhile=lambda: hook.baseline(chat.event))
+        chat.write(TREES / "one", "b.py")
+        self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/b.py"})
+
+    def test_without_a_message_there_is_no_third_round(self):
+        chat = Chat("l")
+        chat.answers_the_reviewers_twice()
+        chat.write(TREES / "one", "b.py")
+        self.assertEqual(chat.reviewed(), {})
 
     def test_a_chat_that_ends_its_turn_on_another_drive_still_gets_what_it_wrote(self):
         for place in ("Q:\\elsewhere", "\\\\server\\share\\folder"):
