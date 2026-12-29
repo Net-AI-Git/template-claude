@@ -94,8 +94,9 @@ def split_name(name: str) -> tuple:
 
 
 def chat_name(root: Path, name: str) -> str:
-    """The title of the chat, which is also its address. The project keeps the teams of two projects on one computer apart."""
-    return f"{name} ({root.name})"
+    """The title of the chat, which is also its address. The project keeps the teams of two projects on one computer apart.
+    The suffix tells a team that was moved to new chats from the chats it left."""
+    return f"{name} ({root.name}) {read_line(root, 'chat-suffix.txt')}".rstrip()
 
 
 def save_member(root: Path, name: str, session: str) -> None:
@@ -153,7 +154,7 @@ def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
     texts = [f"# You are {name}, at Staff level, in this project's team ({VERSION})", language_text(root)]
-    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{project}", root.name).replace("{chat}", chat_name(root, name)) for part in parts]
+    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)) for part in parts]
     if role == LEAD:
         texts += [roster(root), f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
