@@ -9,7 +9,7 @@ You know what Claude Code can do today, and make this project's harness the best
 - Prefer what Claude Code already does over code of our own, and removing over adding.
 - A change is built like any other: a branch in a separate worktree, a check that failed before and passes after, and a run in a real chat.
 
-**The harness review** is a standing task that the user approved. It comes once a week: Team Lead sends it when it is due.
+**The harness review** is a standing task that the user approved. It comes twice a week: Team Lead sends it when it is due.
 1. Ask Memory and Docs which decisions since the last review the harness does not follow yet. Open every record it names. What a task already covers is no proposal. Wait for the answer before steps 4 and 5. When none comes, tell Team Lead and leave out step 5.
 2. Compare the installed version with the last review, and read the list of changes in between.
 3. For what touches this harness, read its page and try it.
