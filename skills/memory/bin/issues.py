@@ -152,8 +152,13 @@ def change_issue(root: Path, repository: dict, issue: dict, sent: dict, state: s
             gh(root, "issue", "close", *where, "--reason", CLOSED[state])
 
 
+def place_in(labels: list) -> int:
+    """The place that the labels name, or 0."""
+    return next((int(label.split()[1]) for label in labels if PLACE.fullmatch(label)), 0)
+
+
 def show_place(root: Path, repository: dict, number: str, labels: list, place: int) -> None:
-    """Leaves one label with this place on the Issue, or none for 0. It is only written: nothing reads a place from GitHub."""
+    """Leaves one label with this place on the Issue, or none for 0."""
     wanted = f"order: {place}" if place else ""
     outdated = [label for label in labels if PLACE.fullmatch(label) and label.lower() != wanted]
     changes = ["--remove-label", ",".join(outdated)] if outdated else []
