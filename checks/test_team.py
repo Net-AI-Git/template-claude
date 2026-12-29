@@ -19,7 +19,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", "Task Manager"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -107,6 +107,20 @@ class TeamTest(unittest.TestCase):
         for part in ("before QA, and again when fixes were added after a check", "**Not yours:** changing the pull request", "Report each part that nothing needs", '"Nothing to take out" is a full answer'):
             self.assertIn(part, text)
         self.assertIn("first Simplifier, for every pull request, and again when fixes were added", (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8"))
+
+    def test_task_manager_works_only_for_the_user_and_only_on_the_tasks(self):
+        texts = {role: self.join(role, role)["additionalContext"] for role in ROLES}
+        text = texts["Task Manager"]
+        self.assertNotIn("Your work comes from Team Lead", text)
+        for part in ("Act only on a message of the user", "What the user tells you starts no work", "run `sync` and read the task documents", "set it to in planning, because `next` takes no idea, and send Product Manager one message"):
+            self.assertIn(part, text)
+        for role in ROLES:
+            self.assertIn("Send nothing to Task Manager", texts[role], role)
+        self.assertIn("when Team Lead asks for one", texts["Product Manager"])
+        skill = (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8")
+        for part in ("The user gives the order to Task Manager", "It counts also when another order was recommended", "An approval to build counts only in your chat"):
+            self.assertIn(part, skill)
+        self.assertEqual([self.use("Write", "Task Manager", self.project / path) for path in ("app.py", "plans/a/a.md")], ["deny", ""])
 
     def test_every_member_works_in_small_steps_and_looks_for_problems(self):
         parts = ("one pull request, and no part of it could be merged and used without the rest", "becomes several tasks before the work starts", "Do only the minimum",
@@ -457,10 +471,10 @@ class TeamTest(unittest.TestCase):
 
     # limits
 
-    def test_only_the_lead_asks_the_user(self):
+    def test_only_the_two_that_talk_with_the_user_ask_the_user(self):
         for role in ROLES:
             self.join(role, role)
-            self.assertEqual(self.use("AskUserQuestion", role), "" if role == "Team Lead" else "deny", role)
+            self.assertEqual(self.use("AskUserQuestion", role), "" if role in ("Team Lead", "Task Manager") else "deny", role)
 
     def test_the_lead_writes_only_records_and_plans(self):
         self.join("Team Lead", "lead")
