@@ -294,6 +294,11 @@ class TeamTest(unittest.TestCase):
         self.command("name", "linux")
         self.assertIn(b"full address", self.command("take", "7").stderr)
 
+    def test_team_lead_takes_a_task_before_the_brief_whatever_its_state(self):
+        text = self.join("Team Lead", "lead")["additionalContext"]  # in the role: a chat that goes on with a task often does not load the skill
+        for part in ("Write no brief for a task with an Issue before `take", 'said "Taken", whatever the state of the task', "set it to in progress in the same turn"):
+            self.assertIn(part, text)
+
     def test_two_teams_take_the_same_task_one_after_the_other(self):
         issue = SharedIssue("in progress")
         linux, windows = (self.team_on_its_computer(name, issue) for name in ("linux", "windows"))
