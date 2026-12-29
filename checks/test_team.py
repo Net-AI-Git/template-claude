@@ -19,7 +19,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Security", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -94,13 +94,19 @@ class TeamTest(unittest.TestCase):
 
     def test_security_checks_the_last_commit_of_every_pull_request(self):
         lead, security = (self.join(role, f"chat-{role}")["additionalContext"] for role in ("Team Lead", "Security"))
-        self.assertIn("every pull request at the same time also to Security", lead)
+        self.assertIn("Every pull request goes to Simplifier first, and then to QA and Security at the same time", lead)
         self.assertIn("the answer of Security for the last commit", lead)
         for part in ("vulnerabilities, passwords or keys that are exposed, and permissions that are wider", '"Nothing found" is a full answer', "Never write a password or a key itself"):
             self.assertIn(part, security)
         skill = (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8")
         for part in ("at the same time Security, for every pull request", "No merge before Security answered for the last commit", "does not stop the feature by itself. You decide"):
             self.assertIn(part, skill)
+
+    def test_simplifier_checks_every_pull_request_before_qa_and_changes_nothing(self):
+        text = self.join("Simplifier", "chat")["additionalContext"]
+        for part in ("before QA, and again when fixes were added after a check", "**Not yours:** changing the pull request", "Report each part that nothing needs", '"Nothing to take out" is a full answer'):
+            self.assertIn(part, text)
+        self.assertIn("first Simplifier, for every pull request, and again when fixes were added", (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8"))
 
     def test_every_member_works_in_small_steps_and_looks_for_problems(self):
         parts = ("one pull request, and no part of it could be merged and used without the rest", "becomes several tasks before the work starts", "Do only the minimum",
