@@ -24,7 +24,7 @@ CARD_CHARS = 1500
 START_TEXT_CHARS = 8000
 INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000
 NOT_SYNCED = "GitHub: nothing was synced"
-ORDER_NOT_SAVED = "The new order was not saved on GitHub, and the next sync takes the one that stands there. Run next again when GitHub answers"
+ORDER_NOT_SAVED = "The new order was not saved on GitHub, and the next sync takes the one that stands there. Run next again"
 SYNC_LOCK_SECONDS = 600  # a sync that broke off must not stop the next ones for good
 
 
