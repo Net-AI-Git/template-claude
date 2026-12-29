@@ -122,6 +122,28 @@ class MemoryTest(unittest.TestCase):
         for folder in (service, deep, tree):
             self.assertEqual(self.decide(cwd=folder).parent, service / "_memory" / "decisions", folder)
 
+    def test_a_repository_with_its_own_copy_of_the_component_is_a_project_of_its_own(self):
+        """Before it has a memory too: otherwise its records, and its tasks, went to the project around it."""
+        self.hook("SessionStart", source="startup")
+        separate, tree = self.project / "separate", self.base / "work" / "tree"
+        (separate / ".claude" / "skills").mkdir(parents=True)
+        shutil.copytree(COMPONENT, separate / ".claude" / "skills" / "memory")
+        self.git(separate, "init", "-q")
+        self.git(separate, "commit", "-q", "--allow-empty", "-m", "first")  # the copy is not in git, so the worktree has none
+        self.git(separate, "worktree", "add", "-q", str(tree), "-b", "one")
+        for folder in (tree, separate, separate / ".claude" / "skills"):
+            self.assertEqual(self.decide(cwd=folder).parent, separate / "_memory" / "decisions", folder)
+        self.assertEqual(list((self.project / "_memory" / "decisions").iterdir()), [])
+
+    def test_a_worktree_inside_the_harness_of_a_repository(self):
+        self.git(self.project, "init", "-q")
+        self.git(self.project, "commit", "-q", "--allow-empty", "-m", "first")
+        tree = self.project / ".claude" / "worktrees" / "one"
+        self.git(self.project, "worktree", "add", "-q", str(tree), "-b", "one")
+        for folder in (tree, self.project / ".claude", self.project):
+            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_memory" / "decisions", folder)
+        self.assertEqual(list(self.base.rglob("_memory")), [self.project / "_memory"])
+
     def test_only_a_record_or_a_new_chat_creates_the_folder(self):
         for command in (["list", "decision"], ["digest"], ["check"], ["changelog"]):
             self.assertIn("no memory folder", self.mem(*command, fails=True))

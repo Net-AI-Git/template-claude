@@ -55,9 +55,12 @@ def outermost_repository(start: Path) -> "Path | None":
 
 
 def find_root(start: Path) -> Path:
-    """The nearest folder with a memory, from the outermost repository upwards: a project folder can hold repositories without being one."""
+    """The nearest folder with a memory, from the outermost repository upwards: a project folder can hold repositories without being one.
+    A repository with its own copy of this component is a project of its own, also before it has a memory."""
     start = start.resolve()
     start = outermost_repository(start) or start
+    if (start / ".git").exists() and (start / ".claude" / "skills" / "memory").is_dir():
+        return start
     if start.name == ".claude":  # the harness of a project, never a project
         start = start.parent
     return next((folder for folder in [start, *start.parents] if (folder / FOLDER / "format.json").is_file()), start)
