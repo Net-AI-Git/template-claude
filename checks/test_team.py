@@ -55,6 +55,7 @@ class TeamTest(unittest.TestCase):
             text = self.join(role, f"chat-{number}")["additionalContext"]
             self.assertIn(f"## Your role: {role}", text)
             self.assertIn("You work at Staff level", text)
+            self.assertIn("You can run agents inside your own chat and search the internet", text)
             self.assertLess(len(text), 9000, role)
         self.assertNotIn("Not in the team yet", self.hook("SessionStart", "chat-0", source="resume")["additionalContext"])
 
