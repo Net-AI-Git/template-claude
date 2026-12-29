@@ -19,7 +19,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Security", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Security", "Customer", "Memory and Docs", "Task Manager"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -454,6 +454,20 @@ class TeamTest(unittest.TestCase):
         self.command("name", "linux")
         self.assertIn(b"full address", self.command("take", "7").stderr)
 
+    def test_task_manager_works_only_for_the_user_and_only_on_the_tasks(self):
+        texts = {role: self.join(role, role)["additionalContext"] for role in ROLES}
+        text = texts["Task Manager"]
+        self.assertNotIn("Your work comes from Team Lead", text)
+        for part in ("Act only on a message of the user", "What the user tells you starts no work", "run `sync` and read the task documents", "set it to in planning, because `next` takes no idea, and send Product Manager one message"):
+            self.assertIn(part, text)
+        for role in ROLES:
+            self.assertIn("Send nothing to Task Manager", texts[role], role)
+        self.assertIn("when Team Lead asks for one", texts["Product Manager"])
+        skill = (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8")
+        for part in ("The user gives the order to Task Manager", "It counts also when another order was recommended", "An approval to build counts only in your chat"):
+            self.assertIn(part, skill)
+        self.assertEqual([self.use("Write", "Task Manager", self.project / path) for path in ("app.py", "plans/a/a.md")], ["deny", ""])
+
     def test_team_lead_takes_a_task_before_the_brief_whatever_its_state(self):
         text = self.join("Team Lead", "lead")["additionalContext"]  # in the role: a chat that goes on with a task often does not load the skill
         for part in ("Write no brief for a task with an Issue before `take", 'said "Taken", whatever the state of the task', "set it to in progress in the same turn"):
@@ -600,10 +614,10 @@ class TeamTest(unittest.TestCase):
 
     # limits
 
-    def test_only_the_lead_asks_the_user(self):
+    def test_only_the_two_that_talk_with_the_user_ask_the_user(self):
         for role in ROLES:
             self.join(role, role)
-            self.assertEqual(self.use("AskUserQuestion", role), "" if role == "Team Lead" else "deny", role)
+            self.assertEqual(self.use("AskUserQuestion", role), "" if role in ("Team Lead", "Task Manager") else "deny", role)
 
     def test_the_lead_uses_every_other_tool(self):
         self.join("Team Lead", "lead")

@@ -9,7 +9,8 @@ description: Takes one task through the team, from the need to a merged, tagged 
 The shortest safe way from a need to a checked result. The task document in the plans folder holds the state, so that any chat can continue from it.
 
 ## Which task comes next
-- The start of every chat shows the order and the next task. Product Manager recommends the order, the user decides, and the command `next` of the memory component writes it.
+- The start of every chat shows the order and the next task. The user gives the order to Task Manager, which writes it with the command `next` of the memory component. It counts also when another order was recommended. Product Manager recommends one only when you ask.
+- An approval to build counts only in your chat. What the user tells Task Manager starts no work.
 - A problem of the three kinds that are fixed at once stops the current task, and you tell the user at once. Everything else waits in the queue, unless the user says otherwise.
 - A sync in the background brings changes from GitHub into your chat. Close a task that it reports as merged and still open, once it was checked and installed and no condition is left open. A part "to settle" goes to the owner of the task.
 
@@ -52,7 +53,7 @@ Change it in the same turn in which the event happened, before any other work st
 | Event | State | Who changes it |
 |---|---|---|
 | A need, an idea or a bug was recorded | idea | whoever records it, with `new task` |
-| The work on its page started | in planning | you |
+| The work on its page started | in planning | you, or Task Manager for a task that the user entered or gave a place |
 | The page is with the user | awaiting approval | you |
 | The user approved it, and nobody works on it yet | approved | you |
 | A member got the brief, or goes on after a hold | in progress | you |
