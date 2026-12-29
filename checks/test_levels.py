@@ -30,7 +30,7 @@ def agents():
 
 
 class LevelsTest(unittest.TestCase):
-    setUp, tearDown, git, hook, join = TeamTest.setUp, TeamTest.tearDown, TeamTest.git, TeamTest.hook, TeamTest.join
+    setUp, tearDown, git, hook, join, transcript = TeamTest.setUp, TeamTest.tearDown, TeamTest.git, TeamTest.hook, TeamTest.join, TeamTest.transcript
 
     def test_every_role_has_a_row(self):
         roles = load(TEAM / "bin" / "team.py").ROLES

@@ -31,7 +31,6 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "AskUserQuestion|Edit|Write|NotebookEdit",
         "hooks": [
           {
             "type": "command",
