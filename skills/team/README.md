@@ -44,7 +44,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, and `claude plugin test <this folder>` checks it |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `harness-review.txt`: the last harness review |
+| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `harness-review.txt`: the last harness review. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, and `team language <language>` changes the language of the chats.
 

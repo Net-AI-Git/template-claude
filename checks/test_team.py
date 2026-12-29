@@ -56,6 +56,7 @@ class TeamTest(unittest.TestCase):
             text = self.join(role, f"chat-{number}")["additionalContext"]
             self.assertIn(f"## Your role: {role}", text)
             self.assertIn("You work at Staff level", text)
+            self.assertIn("You can run agents inside your own chat and search the internet", text)
             self.assertLess(len(text), 9000, role)
         self.assertNotIn("Not in the team yet", self.hook("SessionStart", "chat-0", source="resume")["additionalContext"])
 
@@ -88,10 +89,23 @@ class TeamTest(unittest.TestCase):
             joined, opened = self.join(role, role), self.hook("SessionStart", role, source="resume")
             self.assertEqual((joined["sessionTitle"], opened["sessionTitle"]), (called(role), called(role)))
             self.assertIn(f"Yours is `{called(role)}`", opened["additionalContext"])
-            self.assertNotRegex(opened["additionalContext"], r"Team Leader|\{(project|chat)\}")
+            self.assertNotRegex(opened["additionalContext"], r"Team Leader|\{(lead_chat|chat)\}")
         self.assertIn(f"named `{called('Team Lead')}`", opened["additionalContext"])
         self.assertIn(called("Team Lead"), self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
         self.assertIn(f"- {called('QA')}, chat QA", self.command("roster").stdout.decode("utf-8"))
+
+    def test_a_suffix_follows_every_chat_name(self):
+        for role in ("Team Lead", "QA", "Harness Engineer 2"):
+            self.join(role, role)
+        (self.team / "chat-suffix.txt").write_text("2\n")
+        lead, called = f"Team Lead ({self.project.name}) 2", f"QA ({self.project.name}) 2"
+        opened = self.hook("SessionStart", "QA", source="resume")
+        self.assertEqual(opened["sessionTitle"], called)
+        self.assertIn(f"Yours is `{called}`", opened["additionalContext"])
+        self.assertIn(f"named `{lead}`", opened["additionalContext"])
+        self.assertNotIn("sessionTitle", self.hook("UserPromptSubmit", "QA", prompt="Go on.", session_title=called))
+        self.assertIn(lead, self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
+        self.assertIn(f"- Harness Engineer 2 ({self.project.name}) 2, chat Harness Engineer 2", self.command("roster").stdout.decode("utf-8"))
 
     def test_an_open_chat_with_an_old_name_gets_the_new_one_with_its_next_message(self):
         self.join("QA", "qa")
