@@ -29,7 +29,7 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 
 ## Merge and tag
 - Go over the change itself, not only its description. Return remarks to the one who owns them: code to the engineer, structure to the architect, conditions to the Product Manager.
-- Merge into the shared work branch, then delete the merged branch and its worktree. A rejected branch stays, with the reason.
+- Merge into the shared work branch with `gh pr merge` and without `--delete-branch`: GitHub deletes the merged branch by itself, and the flag stops the user for an approval. Then delete the local branch and its worktree. A rejected branch stays, with the reason.
 - All members use one GitHub account, and nobody can formally approve their own pull request. Write the approval as a comment. Then send the user the link and ask, before each merge: do they go over it, or may you merge.
 - Tag after a merge that QA passed and whose result really ran. No check, no tag.
 - Directly after each merge, and before the next one: AgentOps installs it, you set the task to done when no condition is left open, and you tell the user in one or two lines what they can see now. Never collect installs.
