@@ -348,9 +348,10 @@ def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> 
     if not take_lock(lock):
         return ["GitHub: another sync is running. The documents are saved, and the next sync takes them"]
     try:
-        repository = issues.origin(root)
+        repository = issues.repository_of(root, read_format(root / FOLDER).get("tasks_repository", ""))
         found = issues.fetch_all(root, repository)
-        lines = [] if names else take_new_issues(root, repository, found)
+        lines = follow_moved_issues(root, repository, found, names)
+        lines += [] if names else take_new_issues(root, repository, found)
         everything = tasks(root)
         shared = shared_issues(everything, repository)
         lines += [f"To settle: {' and '.join(paths)} name the same Issue, {number}. Neither was synced" for number, paths in shared.items()]
@@ -383,6 +384,24 @@ def number_in(repository: dict, task: dict) -> str:
     return issue_number(task) if task.get("issue", "").lower().startswith(f"{repository['url']}/issues/".lower()) else ""
 
 
+def is_history(task: dict) -> bool:
+    """Finished, and its Issue says so too. When the others move to another repository, a closed Issue stays where it is."""
+    return task["state"] in github().CLOSED and agreed_with(task).get("state") == task["state"]
+
+
+def follow_moved_issues(root: Path, repository: dict, found: dict, names: list) -> list:
+    """An Issue that moved to another repository has a new address and a new number there, and its document gets them."""
+    lines = []
+    for task in tasks(root):
+        if not task.get("issue") or number_in(repository, task) in found or is_history(task) or names and task["path"].name not in names:
+            continue
+        address = github().address_now(root, repository, task["issue"])
+        if address != task["issue"]:
+            change_document(task["path"], issue=address)
+            lines.append(f"Issue moved: {one_line(task['title'])}: {address}")
+    return lines
+
+
 def shared_issues(everything: list, repository: dict) -> dict:
     found = {}
     for task in everything:
@@ -410,7 +429,7 @@ def sync_task(root: Path, repository: dict, path: Path, found: dict, is_settled:
     if task["state"] not in TASK_STATES or not task.get("issue") and task["state"] in issues.CLOSED:
         return []
     if task.get("issue") and not number:
-        return [f"To settle: {title}: {task['issue']} is not an Issue of {repository['url']}"]
+        return [] if is_history(task) else [f"To settle: {title}: {task['issue']} is not an Issue of {repository['url']}"]
     try:
         if not number:
             document = side_of(task)
@@ -736,6 +755,17 @@ def command_sync(root: Path, options: "argparse.Namespace") -> None:
     print("\n".join(sync_with_github(root, [find_task(root, name)["path"].name for name in options.task], options.settled)) or "the tasks and their Issues say the same")
 
 
+def command_repository(root: Path, options: "argparse.Namespace") -> None:
+    """The name stands in the memory folder, which is not in git: each computer has its own, and it is published nowhere."""
+    memory, issues = require_memory(root, may_create=True), github()
+    try:
+        address = issues.repository_of(root, options.address)["url"]
+    except issues.GitHubError as error:
+        raise MemError(f"{error}. Nothing was changed")
+    replace_file(memory / "format.json", json.dumps({**read_format(memory), "tasks_repository": address}, indent=2, ensure_ascii=False) + "\n")
+    print(f"The tasks of this project are in {address}, on this computer. The next sync goes there")
+
+
 def command_folders(root: Path, options: "argparse.Namespace") -> None:
     """For documents from a version before 0.4.0. The old file goes only after its copy was compared, so a move that broke off is finished by the next one."""
     import shutil  # slow to load, and every hook starts a new process
@@ -819,6 +849,8 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     listing = commands.add_parser("list", help="titles, newest first")
     listing.add_argument("kind", choices=[*KINDS, "task"])
     listing.add_argument("--all", action="store_true", help="also replaced decisions, closed handoffs and finished tasks")
+    repository = commands.add_parser("repository", help="once on each computer, when the tasks are not in the repository of the project folder: name the one they are in")
+    repository.add_argument("address", help="its full address, such as https://github.com/owner/name")
     commands.add_parser("folders", help="once, after an update from a version before 0.4.0: move each task document into a folder of its own")
     commands.add_parser("digest", help="what a chat is told when it starts")
     commands.add_parser("changelog", help="a changelog built from the change records")
@@ -826,8 +858,8 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     return parser.parse_args(arguments)
 
 
-COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "folders": command_folders, "digest": command_digest,
-            "changelog": command_changelog, "check": command_check}
+COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "repository": command_repository, "folders": command_folders,
+            "digest": command_digest, "changelog": command_changelog, "check": command_check}
 
 
 def main() -> int:
