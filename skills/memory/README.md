@@ -28,7 +28,7 @@ Do not copy `_memory/`, `plans/` or `.claude/settings.local.json`: they belong t
 | `_memory/decisions`, `changes`, `handoffs` | One file per record, never edited | Chats, with the `memory:record` skill |
 | `_memory/auto` | Claude's built-in memory | Claude |
 | `_memory/local` | Last state of each chat, compaction summaries, reports of subagents | Automatic |
-| `_memory/format.json` | Structure version, and the language of the records | Created once; the language may be changed |
+| `_memory/format.json` | Structure version, and the language of the records | Created once; the language may be changed. Also the repository of the tasks, when it was named |
 | `plans/<name>/<name>.md` | The document of one task: state, place in the queue, Issue. Everything else about the task sits beside it | Chats, the user, and the sync with GitHub |
 
 `_memory/` is kept out of git.
@@ -37,10 +37,12 @@ Do not copy `_memory/`, `plans/` or `.claude/settings.local.json`: they belong t
 At the start of a chat and after compaction it shows open handoffs, the latest decisions, and the open tasks in their order with the one that comes next. It never blocks a chat, and it says so when something failed.
 
 ## Tasks and GitHub
-Every task has a folder in `plans/` with its document, `plans/<name>/<name>.md`, and an Issue with the same title, text and state in the repository that `origin` points to. A state is a label on the Issue, such as `approved`. The first task creates the labels.
+Every task has a folder in `plans/` with its document, `plans/<name>/<name>.md`, and an Issue with the same title, text and state in the repository that `origin` of the project folder points to. A state is a label on the Issue, such as `approved`. The first task creates the labels.
 
 - Another document of the task, such as `design.md`, goes into the same folder and is no task. A document is a task only while it has the name of its folder, so rename both or neither.
 - After an update from a version before 0.4.0, run `bash .claude/skills/memory/bin/mem folders` once, when no chat writes in a task. It moves each document from `plans/<name>.md` into its folder. Old records still name the old path.
+- When the tasks are in another repository, or the project folder is no git repository, name it once on each computer: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. The name is kept in `_memory/format.json`, which is not in git.
+- When Issues move to another repository, their documents get the new address and number at the next sync. Create the labels of the states there **before** the move: GitHub drops a label that the new repository does not have, and an Issue without one comes in as `idea`. A finished task keeps its closed Issue in the old repository.
 - `new task`, `state` and `next` bring their own task in line. `bash .claude/skills/memory/bin/mem sync` does it for all tasks, takes in Issues that you opened, and names tasks whose pull request (`pr:` in the document) was merged and that are still open.
 - What changed on one side goes to the other. What changed on both is written on neither, and is reported at every sync until it is settled.
 - The label `order: 2` shows the place of an open task in the order, the same one that the chats see. It is only shown: the order changes with `next`, and a place that someone changes on GitHub is written again by the next sync.

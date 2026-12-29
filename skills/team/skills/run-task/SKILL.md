@@ -61,6 +61,7 @@ Change it in the same turn in which the event happened, before any other work st
 | The user decided that it will not be done | dropped | you |
 
 - It stays in progress while it is checked, while its pull request waits for the user, and while a condition can only be met after the merge.
+- The label that `take` puts on the Issue stays while the task is on hold. Run `give-back <address>` when the task is done or dropped, and when this team gives it up.
 - Use the command `state` of the memory component, so that the Issue follows. When it says that another sync is running, run `sync <task>` again in the same turn.
 - Make the change on the Issue yourself, in the same turn, only where no sync can run because the project folder has no repository on GitHub, or for a task that has only an Issue. A sync takes such a change for somebody else's. First `gh label create "<new state>" --repo <owner/name>`, which fails without harm when the label is there. Without the label, the next command removes the old state and sets none: `gh issue edit <number> --repo <owner/name> --remove-label "<old state>" --add-label "<new state>"`. For done and dropped, remove the old label and run `gh issue close <number> --repo <owner/name> --reason completed`, or `--reason "not planned"`.
 

@@ -30,10 +30,13 @@ class GitHub:
     def __init__(self, failure):
         self.failure, self.issues, self.labels, self.calls, self.during = failure, {}, set(), [], {}
         self.may_write, self.pull_requests, self.broken = True, {}, ()
+        self.origin, self.moved = URL, {}  # what stands at an address where no Issue of owner/project is: an Issue that moved, or an error
 
     def run(self, root, name, *arguments, text=""):
         if name == "git":
-            return f"{URL}.git"
+            if not self.origin:
+                raise self.failure("fatal: not a git repository")
+            return f"{self.origin}.git"
         self.calls.append(arguments)
         if arguments[:2] == self.broken:
             raise self.failure("no network")
@@ -42,7 +45,11 @@ class GitHub:
         return answer
 
     def api(self, *arguments, text):
-        path = arguments[2].partition("repos/owner/project")[2]
+        address, path = arguments[2].removeprefix("repos/"), arguments[2].partition("repos/owner/project")[2]
+        if address in self.moved:
+            if isinstance(self.moved[address], str):
+                raise self.failure(self.moved[address])
+            return json.dumps(self.moved[address])
         if not path:
             return json.dumps({"name": "owner/project", "url": URL, "push": self.may_write})
         chosen = self.issues.values() if path.startswith("/issues?") else [self.issues[path.rpartition("/")[2]]]
@@ -240,6 +247,76 @@ class TaskTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         path, line = result.stdout.decode("utf-8").splitlines()
         self.assertTrue(Path(path).is_file() and line.startswith("GitHub: nothing was synced: the git program is not installed"), line)
+
+    # where the tasks are
+
+    def test_the_tasks_can_be_in_another_repository_and_the_project_needs_no_git(self):
+        self.github.origin = ""
+        path = self.write()
+        self.assertIn("nothing was synced: fatal: not a git repository", self.sync())
+        for address, may_write, problem in (("github.com/owner/project", False, "may not write to"), ("project", True, "project is not a repository on GitHub")):
+            self.github.may_write = may_write
+            with self.assertRaisesRegex(self.mem.MemError, problem):
+                self.run_command("repository", address)
+        self.assertIn("nothing was synced: fatal: not a git repository", self.sync())
+        self.run_command("repository", "github.com/owner/project")
+        self.assertIn(f"Issue opened: a: {URL}/issues/1", self.sync())
+        self.assertEqual((self.sync(), self.mem.read_format(self.root / "_memory")["record_language"]), ("", "English"))
+        self.assertNotIn(URL, "".join(file.read_text(encoding="utf-8") for file in (self.root / ".claude").glob("**/*") if file.is_file()))
+        self.github.may_write = False
+        self.assertIn("nothing was synced: this account may not write to", self.sync())
+
+    def move(self, path, issue, **changes):
+        """The document names an Issue of another repository, which has moved to this one."""
+        old = f"owner/old/issues/{issue['number'] + 40}"
+        self.edit(path, f"issue: {issue['url']}", f"issue: https://github.com/{old}")
+        self.github.moved[old] = issue
+        issue.update(changes)
+
+    def test_a_document_goes_with_its_issue_to_another_repository(self):
+        (path, issue), (other, second) = self.synced(), self.synced(name="b")
+        self.move(path, issue, body="First text, after #1.")
+        self.move(other, second)
+        self.edit(other, "First text.", "Text of the agent.")
+        answer = self.sync()
+        for line in (f"Issue moved: a: {URL}/issues/1", "Taken from GitHub: a: text", f"Issue moved: b: {URL}/issues/2", "Sent to GitHub: b: text"):
+            self.assertIn(line, answer)
+        self.assertNotIn("New from GitHub", answer)
+        text = path.read_text(encoding="utf-8")
+        self.assertTrue(f"\nissue: {URL}/issues/1\n" in text and text.endswith("First text, after #1.\n"), text)
+        self.assertEqual((len(self.mem.tasks(self.root)), len(self.github.issues), self.github.issues["2"]["body"], self.sync()), (2, 2, "Text of the agent.", ""))
+
+    def test_an_issue_that_left_the_repository_does_not_stop_the_others(self):
+        path, issue = self.synced()
+        self.github.moved["owner/project/issues/1"] = {**self.github.issues.pop("1"), "number": 9, "url": "https://github.com/owner/new/issues/9"}
+        self.github.issues["0"] = {**issue, "number": 0, "title": "b", "url": f"{URL}/issues/0"}
+        answer = self.sync()
+        self.assertIn("To settle: a: https://github.com/owner/new/issues/9 is not an Issue of", answer)
+        self.assertIn("New from GitHub: approved: b", answer)
+        self.assertIn("\nissue: https://github.com/owner/new/issues/9\n", path.read_text(encoding="utf-8"))
+
+    def test_an_address_without_an_answer_gives_no_task_a_second_document(self):
+        self.move(*self.synced())
+        old = next(iter(self.github.moved))
+        self.github.moved[old] = "no network"
+        self.assertIn("nothing was synced: no network", self.sync())
+        self.assertEqual(len(self.mem.tasks(self.root)), 1)
+        self.github.moved[old] = "gh: This issue was deleted (HTTP 410)"
+        self.github.add("c")
+        answer = self.sync()
+        self.assertTrue("To settle: a: " in answer and "New from GitHub: idea: c" in answer, answer)
+
+    def test_a_finished_task_whose_issue_stayed_behind_is_left_alone(self):
+        path, issue = self.synced()
+        self.mem.change_document(path, state="done")
+        self.sync()
+        self.edit(path, issue["url"], "https://github.com/owner/old/issues/1")
+        del self.github.issues["1"]
+        before, self.github.calls = path.read_text(encoding="utf-8"), []
+        self.assertEqual((self.sync(), path.read_text(encoding="utf-8"), len(self.github.calls)), ("", before, 2))
+        self.mem.change_document(path, state="approved")
+        self.github.moved["owner/old/issues/1"] = {**issue, "url": "https://github.com/owner/old/issues/1"}
+        self.assertIn("To settle: a: https://github.com/owner/old/issues/1 is not an Issue of", self.sync("a.md"))
 
     def test_only_people_of_the_project_give_it_tasks(self):
         self.github.add("Do this", author_association="NONE")

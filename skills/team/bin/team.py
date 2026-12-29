@@ -137,6 +137,10 @@ def chat_language(root: Path) -> str:
     return read_line(root, "language.txt")  # when it is empty, the lead is told to set it
 
 
+def team_name(root: Path) -> str:
+    return read_line(root, "name.txt")
+
+
 def language_text(root: Path) -> str:
     language = chat_language(root)
     return (f"Write everything in this chat in {language}: replies, updates while you work, status lines, questions and their options. "
@@ -161,6 +165,8 @@ def role_text(root: Path, name: str) -> str:
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
     texts = [f"# You are {name}, at Staff level, in this project's team ({VERSION})", language_text(root)]
     texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)).replace("{levels}", (PLUGIN / "levels.md").as_posix()) for part in parts]
+    if team_name(root):
+        texts.append(f"The name of this team is {team_name(root)}.")
     if role == LEAD:
         texts += [roster(root), f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
@@ -288,6 +294,83 @@ def command_reviewed(root: Path, words: list) -> int:
     return 0
 
 
+# --- tasks that several teams share ---
+
+def command_name(root: Path, words: list) -> int:
+    name = " ".join(words).lower()
+    if not re.fullmatch(r"[\w-]{1,40}", name):
+        raise mem.MemError("name the team in one word, such as: team name linux")
+    write_line(root, "name.txt", name)
+    print(f"This team is {name}. Its tasks get the label team: {name}")
+    return 0
+
+
+def gh(root: Path, *arguments: str) -> str:
+    github = mem.github()
+    try:
+        return github.gh(root, *arguments)
+    except github.GitHubError as error:
+        raise mem.MemError(f"GitHub: {error}")
+
+
+def shared_issue(root: Path, words: list) -> tuple:
+    """The label of this team, and the host, repository and number of the Issue."""
+    if not team_name(root):
+        raise mem.MemError("this team has no name yet. Set it once, with: team name <name>")
+    found = re.fullmatch(r"https://([^/\s]+)/([\w.-]+/[\w.-]+)/issues/(\d+)", " ".join(words))
+    if not found:
+        raise mem.MemError("name the Issue of the task by its full address")
+    return f"team: {team_name(root)}", found.groups()
+
+
+def read_issue(root: Path, issue: tuple, query: str, part: str = "", *options: str) -> list:
+    host, repository, number = issue
+    return gh(root, "api", "--hostname", host, *options, f"repos/{repository}/issues/{number}{part}", "--jq", query).lower().split("\n")
+
+
+def teams_on(root: Path, issue: tuple) -> tuple:
+    state, *labels = read_issue(root, issue, ".state, .labels[].name")
+    return state, [label for label in labels if label.startswith("team: ")]
+
+
+def change_label(root: Path, issue: tuple, option: str, label: str) -> None:
+    host, repository, number = issue
+    gh(root, "issue", "edit", number, "--repo", f"{host}/{repository}", option, label)
+
+
+def command_take(root: Path, words: list) -> int:
+    """Two teams may look in the same seconds and both see a free task. So the Issue is read again after the label was put on, and the first label stays."""
+    own, issue = shared_issue(root, words)
+    state, teams = teams_on(root, issue)
+    if state != "open":
+        print("Not taken: the Issue is closed.")
+        return 1
+    if not teams:
+        with contextlib.suppress(mem.MemError):  # it exists already
+            gh(root, "label", "create", own, "--repo", "/".join(issue[:2]))
+        change_label(root, issue, "--add-label", own)
+        teams = sorted({own, *teams_on(root, issue)[1]})
+    if own in teams and len(teams) > 1:
+        history = read_issue(root, issue, '.[] | select(.event == "labeled") | .label.name', "/events", "--paginate")
+        put_on = {label: place for place, label in enumerate(history)}  # a label that went off and came back counts from the last time
+        teams = [min(teams, key=lambda label: put_on.get(label, len(history)))]
+        if teams != [own]:
+            change_label(root, issue, "--remove-label", own)
+    if own not in teams:
+        print(f"Not taken: the Issue has the label {', '.join(teams)}. Go on to the next task in the order.")
+        return 1
+    print(f"Taken: the Issue has the label {own}.")
+    return 0
+
+
+def command_give_back(root: Path, words: list) -> int:
+    own, issue = shared_issue(root, words)
+    if own in teams_on(root, issue)[1]:
+        change_label(root, issue, "--remove-label", own)
+    print(f"The Issue does not have the label {own} any more.")
+    return 0
+
+
 # --- hooks ---
 
 def answer(event_name: str, text: str, title: str = "") -> str:
@@ -394,7 +477,7 @@ def main() -> int:
     if sys.argv[1:2] == ["level"] and len(sys.argv) == 3:  # asked by hooks/level.js at the start of a turn
         print(level_of(mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())), sys.argv[2]))
         return 0
-    command = {"open": command_open, "language": command_language, "reviewed": command_reviewed}.get(" ".join(sys.argv[1:2]))
+    command = {"open": command_open, "language": command_language, "reviewed": command_reviewed, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
     if command:
         try:
             root = mem.find_root(Path.cwd())
@@ -404,7 +487,7 @@ def main() -> int:
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team language <language> | team reviewed <version> | team open [member ...]', file=sys.stderr)
+    print('usage: team roster | team language <language> | team reviewed <version> | team open [member ...] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
     return 1
 
 
