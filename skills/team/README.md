@@ -50,7 +50,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
 | `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
-`bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, and `team language <language>` changes the language of the chats.
+`bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, and `team language <language>` changes the language of the chats.
 
 ## Remove it
 Delete this folder, and `_memory/team/`. Memory goes on without it. The chats stay, as ordinary chats.
@@ -66,4 +66,5 @@ Delete this folder, and `_memory/team/`. Memory goes on without it. The chats st
 - Claude Code cancels a hook of this component after 20 seconds, which happens on a loaded computer. A member that lost its role that way, and also the hook of its next message, can still answer in words without it. Its tool calls are refused until it has read the role, except a call whose own hook is cancelled as well.
 - A chat that you open yourself with `Team role: <name>` is no member when the hook of that message was cancelled. Write the line again.
 - Keep all chats in the same permission mode. Otherwise messages may wait for approval.
-- Work costs, not open chats. As many tasks run at the same time as there are members for them.
+- Work costs, not open chats. As many tasks run at the same time as the computer can carry: 6 GB of memory and 25% of the processor always stay free, and without that no new work starts and no member is opened. Work in progress goes on. The two numbers stand at the top of `bin/room.py`. On a computer that rarely has 6 GB free, the team rarely starts anything.
+- While a task waits for room, a command in the background of Team Lead's chat looks every half minute. A window reload ends it, and nothing looks again until the next message to Team Lead. The computer is read on Linux and Windows. Anywhere else nothing limits the team.
