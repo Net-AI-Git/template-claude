@@ -10,7 +10,7 @@ The shortest safe way from a need to a checked result. The task document in the 
 
 ## Which task comes next
 - The start of every chat shows the order and the next task. Product Manager recommends the order, the user decides, and the command `next` of the memory component writes it.
-- A bug whose damage cannot be undone, or that blocks the work, stops the current task, and you turn to the user at once. Everything else waits in the queue, unless the user says otherwise.
+- A problem of the three kinds that are fixed at once stops the current task, and you tell the user at once. Everything else waits in the queue, unless the user says otherwise.
 - A sync in the background brings changes from GitHub into your chat. Close a task that it reports as merged and still open, once it was checked and installed and no condition is left open. A part "to settle" goes to the owner of the task.
 
 ## Order of work

@@ -95,11 +95,12 @@ class TeamTest(unittest.TestCase):
     def test_every_member_works_in_small_steps_and_looks_for_problems(self):
         parts = ("one pull request, and no part of it could be merged and used without the rest", "becomes several tasks before the work starts", "Do only the minimum",
                  "push it to its branch and add a line about it to the task document", "Look for problems actively in what you build or check", "a task of its own at the end of the queue",
-                 "Fix one at once, also outside your task, when its damage cannot be undone, when it breaks a condition of the task, or when it blocks the work")
+                 "Three kinds are fixed at once, also outside the task: damage that cannot be undone, such as lost data, a broken condition of the task, and what blocks the work")
         for number, role in enumerate(ROLES):
             text = self.join(role, f"chat-{number}")["additionalContext"]
             self.assertEqual([part for part in parts if part not in text], [], role)
             self.assertNotIn("Do not look for work", text)
+        self.assertIn("After each one: commit, push, and add its line to the document. Only then write the next", (TEAM / "roles/ai-engineer.md").read_text(encoding="utf-8"))
         for path in TEAM.rglob("*.md"):  # a fourth reason to stop the work would contradict the three
             self.assertNotIn("really harms", path.read_text(encoding="utf-8"), path.name)
 
