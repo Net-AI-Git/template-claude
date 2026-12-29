@@ -10,6 +10,7 @@ import sys
 import unittest
 from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from test_memory import PYTHON, MemoryTest, main
@@ -52,14 +53,19 @@ class TeamTest(unittest.TestCase):
         self.write(chat, {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": [output["additionalContext"]], "hookEvent": event}}
                    if output else {"type": "attachment", "attachment": {"type": "hook_cancelled", "hookEvent": event}})
 
-    def answers(self, chat, message):
-        """A row of an answer of Claude. The calls of one answer have the same message id."""
-        self.write(chat, {"type": "assistant", "message": {"id": message, "role": "assistant", "content": [{"type": "tool_use", "id": f"call of {message}", "name": "Bash", "input": {}}]}})
+    def answer(self, chat, message, **calls):
+        """Everything that Claude Code writes at the end of an answer: its calls, and what the hook said to each. A call without a refusal ran."""
+        for call, refusal in calls.items():
+            self.write(chat, {"type": "assistant", "message": {"id": message, "role": "assistant", "content": [{"type": "tool_use", "id": call, "name": "Bash", "input": {}}]}})
+            if refusal and refusal["additionalContext"]:
+                self.write(chat, {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": [refusal["additionalContext"]],
+                                                                       "toolUseID": call, "hookEvent": "PreToolUse"}})
+        for call, refusal in calls.items():
+            text = f"PreToolUse:Bash hook error: {refusal['permissionDecisionReason']}" if refusal else "done"
+            self.write(chat, {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": call, "content": text, "is_error": bool(refusal)}]}})
 
-    def refuses(self, chat, output, message):
-        self.answers(chat, message)
-        self.arrives(chat, output, "PreToolUse")
-        self.write(chat, {"type": "user", "message": {"content": [{"type": "tool_result", "content": f"PreToolUse:Bash hook error: {output['permissionDecisionReason']}", "is_error": True}]}})
+    def call(self, chat, call=""):
+        return self.hook("PreToolUse", chat, tool_name="Bash", tool_input={}, **({"tool_use_id": call} if call else {}))
 
     def compact(self, chat, summary="The work so far."):
         self.write(chat, {"type": "system", "subtype": "compact_boundary"}, {"type": "user", "message": {"role": "user", "content": summary}, "isCompactSummary": True})
@@ -114,10 +120,23 @@ class TeamTest(unittest.TestCase):
             joined, opened = self.join(role, role), self.hook("SessionStart", role, source="resume")
             self.assertEqual((joined["sessionTitle"], opened["sessionTitle"]), (called(role), called(role)))
             self.assertIn(f"Yours is `{called(role)}`", opened["additionalContext"])
-            self.assertNotRegex(opened["additionalContext"], r"Team Leader|\{(project|chat)\}")
+            self.assertNotRegex(opened["additionalContext"], r"Team Leader|\{(lead_chat|chat)\}")
         self.assertIn(f"named `{called('Team Lead')}`", opened["additionalContext"])
         self.assertIn(called("Team Lead"), self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
         self.assertIn(f"- {called('QA')}, chat QA", self.command("roster").stdout.decode("utf-8"))
+
+    def test_a_suffix_follows_every_chat_name(self):
+        for role in ("Team Lead", "QA", "Harness Engineer 2"):
+            self.join(role, role)
+        (self.team / "chat-suffix.txt").write_text("2\n")
+        lead, called = f"Team Lead ({self.project.name}) 2", f"QA ({self.project.name}) 2"
+        opened = self.hook("SessionStart", "QA", source="resume")
+        self.assertEqual(opened["sessionTitle"], called)
+        self.assertIn(f"Yours is `{called}`", opened["additionalContext"])
+        self.assertIn(f"named `{lead}`", opened["additionalContext"])
+        self.assertNotIn("sessionTitle", self.hook("UserPromptSubmit", "QA", prompt="Go on.", session_title=called))
+        self.assertIn(lead, self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
+        self.assertIn(f"- Harness Engineer 2 ({self.project.name}) 2, chat Harness Engineer 2", self.command("roster").stdout.decode("utf-8"))
 
     def test_an_open_chat_with_an_old_name_gets_the_new_one_with_its_next_message(self):
         self.join("QA", "qa")
@@ -216,6 +235,7 @@ class TeamTest(unittest.TestCase):
 
     def test_a_member_whose_hooks_were_cancelled_has_its_role_before_it_works(self):
         self.command("language", "English")
+        (self.team / "chat-suffix.txt").write_text("2\n")
         role, language = "# You are QA, at Staff level", "Write everything in this chat in English"
         joined = self.join("QA", "qa")
 
@@ -240,12 +260,12 @@ class TeamTest(unittest.TestCase):
                 self.assertEqual((role in message, language in message), (True, True))
                 refused = self.hook("PreToolUse", "qa", tool_name="Bash", tool_input={})
                 self.assertEqual((refused["permissionDecision"], role in refused["additionalContext"], language in refused["additionalContext"]), ("deny", True, True))
-                self.assertIn("role text and language", refused["permissionDecisionReason"])
-                self.refuses("qa", refused, "msg_1")
-                self.answers("qa", "msg_1")
-                self.assertEqual(self.use("Bash", "qa"), "deny", "another call of the same answer, which was written before the role was read")
-                self.answers("qa", "msg_2")
-                self.assertEqual(self.use("Bash", "qa"), "")
+                self.assertIn(f"QA ({self.project.name}) 2 started this work", refused["permissionDecisionReason"])
+                self.answer("qa", "msg_1", first=refused, second=None)
+                self.assertEqual(self.call("qa", "second")["permissionDecision"], "deny", "Claude wrote this call before it read the role")
+                self.assertEqual(self.call("qa", "of a later answer, which is not written yet"), {})
+                self.answer("qa", "msg_2", later=None)
+                self.assertEqual(self.call("qa", "later"), {})
                 self.assertNotIn(role, self.hook("UserPromptSubmit", "qa", prompt="Check this.")["additionalContext"])
 
     def test_the_user_is_told_in_the_chat_that_was_without_its_role(self):
@@ -263,9 +283,8 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(self.hook("PreToolUse", "qa", agent_id="a1", tool_name="Bash", tool_input={}), {})  # an agent has its own context and its own role
         self.assertEqual(self.use("Bash", "no transcript"), "")
         reason = self.hook("PreToolUse", "qa", tool_name="Bash", tool_input={})["permissionDecisionReason"]
-        self.refuses("qa", {"additionalContext": "", "permissionDecisionReason": reason}, "msg_1")  # the text itself came in a form this version does not know
-        self.answers("qa", "msg_2")
-        self.assertEqual(self.use("Bash", "qa"), "")
+        self.answer("qa", "msg_1", first={"additionalContext": "", "permissionDecisionReason": reason})  # the text itself came in a form this version does not know
+        self.assertEqual(self.call("qa", "next"), {})
 
     def test_a_quoted_refusal_is_no_refusal(self):
         self.join("QA", "qa")
@@ -273,15 +292,14 @@ class TeamTest(unittest.TestCase):
         reason = self.hook("PreToolUse", "qa", tool_name="Bash", tool_input={})["permissionDecisionReason"]
         self.compact("qa", summary=f"A call was refused: PreToolUse:Bash hook error: {reason}")
         self.write("qa", {"type": "api-request-blob", "message": {"role": "user", "content": reason}},
-                   {"type": "user", "message": {"content": [{"type": "tool_result", "content": f"grep found: {reason}", "is_error": True}]}})
-        self.answers("qa", "msg_9")
+                   {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "grep", "content": f"grep found: {reason}", "is_error": True}]}})
         self.assertEqual(self.use("Bash", "qa"), "deny")
         self.assertIn("# You are QA", self.hook("UserPromptSubmit", "qa", prompt="Go on.")["additionalContext"])
 
     def test_a_row_that_is_cut_off_does_not_stop_the_hook(self):
         self.arrives("qa", self.join("QA", "qa"))
         with self.transcript("qa").open("a") as file:
-            file.write('{"type":"assistant","message":{"id":"msg')
+            file.write('{"type":"assistant","message":{"id":"msg","content":[{"type":"tool_use"')
         self.assertEqual(self.use("Bash", "qa"), "")
 
     def test_a_chat_that_open_creates_is_checked_from_its_first_answer(self):
@@ -302,7 +320,8 @@ class TeamTest(unittest.TestCase):
         self.command("language", "English")
         for role, chat in (("Team Lead", "lead"), ("QA", "qa"), ("Customer", "customer")):
             self.arrives(chat, self.join(role, chat))
-        name = f"QA ({self.project.name})"
+        (self.team / "chat-suffix.txt").write_text("2\n")
+        name = f"QA ({self.project.name}) 2"
         self.assertNotIn(name, self.hook("UserPromptSubmit", "lead", prompt="Go on.")["additionalContext"])
         self.assertEqual(self.hook("PreToolUse", "lead", tool_name="SendMessage", tool_input={"to": name}), {})
         self.compact("qa")
@@ -349,6 +368,9 @@ class TeamTest(unittest.TestCase):
         for line in ("2020-01-01 Claude Code 2.1.300", "2020-99-99", ""):
             (self.team / "harness-review.txt").write_text(line)
             self.assertTrue(is_due(), line)
+        for days, due in ((2, False), (3, True)):
+            (self.team / "harness-review.txt").write_text(f"{datetime.now(timezone.utc).date() - timedelta(days=days)} Claude Code 2.1.300")
+            self.assertEqual(is_due(), due, f"{days} days after the last one")
 
     # opening chats
 

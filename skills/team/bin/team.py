@@ -31,7 +31,7 @@ except Exception as error:  # also a damaged copy, such as a syntax error
 
 LEAD = "Team Lead"
 HARNESS = "Harness Engineer"
-REVIEW_DAYS = 7
+REVIEW_DAYS = 3
 SYNC_MINUTES = 10
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
@@ -100,8 +100,9 @@ def split_name(name: str) -> tuple:
 
 
 def chat_name(root: Path, name: str) -> str:
-    """The title of the chat, which is also its address. The project keeps the teams of two projects on one computer apart."""
-    return f"{name} ({root.name})"
+    """The title of the chat, which is also its address. The project keeps the teams of two projects on one computer apart.
+    The suffix tells a team that was moved to new chats from the chats it left."""
+    return f"{name} ({root.name}) {read_line(root, 'chat-suffix.txt')}".rstrip()
 
 
 def save_member(root: Path, name: str, session: str) -> None:
@@ -163,7 +164,7 @@ def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
     texts = [f"{role_line(name)}, in this project's team ({VERSION})", language_text(root)]
-    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{project}", root.name).replace("{chat}", chat_name(root, name)) for part in parts]
+    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)) for part in parts]
     if role == LEAD:
         texts += [roster(root), f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
@@ -195,33 +196,37 @@ def transcript_of(chat: str) -> Path:
     return next(projects.glob(f"*/{chat}.jsonl"), projects / f"{chat}.jsonl")
 
 
-def lacks(root: Path, name: str, transcript: Path) -> list:
+def lacks(root: Path, name: str, transcript: Path, call: str = "") -> list:
     """What the member does not have in its context. On a loaded computer Claude Code cancels a hook and goes on without its text,
-    and only the transcript shows it. Other rows, such as a summary, may quote the text, so only what a hook gave counts."""
+    and only the transcript shows it. Other rows, such as a summary, may quote the text, so only what a hook gave counts.
+    A text that came with a tool call does not count for `call` of the same answer: Claude wrote that one before it read the text."""
     try:
         rows = transcript.read_bytes()
     except OSError:
         return []
     needed = {"role text": role_line(name), "language": chat_language(root) and LANGUAGE_RULE}
-    given, last_answer = [], ""  # each text with the answer whose tool call brought it
+    given, answers = [], {}  # each text with the call that brought it, and the answer that each call belongs to
     for row in rows[rows.rfind(COMPACTED) + 1:].split(b"\n"):
-        if not any(mark in row for mark in (b'"type":"assistant"', b'"type":"hook_additional_context"', b'"is_error":true')):
+        if not any(mark in row for mark in (b'"type":"tool_use"', b'"type":"hook_additional_context"', b'"is_error":true')):
             continue
         with contextlib.suppress(ValueError):  # a row that is still being written
             row = json.loads(row)
             message, attachment = row.get("message") or {}, row.get("attachment") or {}
             if row["type"] == "assistant":
-                last_answer = message.get("id")
+                answers.update({block["id"]: message["id"] for block in message["content"] if block["type"] == "tool_use"})
             elif attachment.get("type") == "hook_additional_context":
-                given.append(("\n".join(attachment["content"]), last_answer if attachment.get("hookEvent") == "PreToolUse" else ""))
-            elif row["type"] == "user" and is_refusal(message["content"], NOT_READY.format(chat=chat_name(root, name))):
-                given.append(("\n".join(filter(None, needed.values())), last_answer))  # so one refusal is enough, also when the row of its text changes its form
-    read = "\n".join(text for text, answer_id in given if not answer_id or answer_id != last_answer)  # Claude wrote all calls of one answer before it read any result
+                given.append(("\n".join(attachment["content"]), attachment.get("toolUseID")))
+            elif row["type"] == "user" and (refused := refused_call(message["content"], NOT_READY.format(chat=chat_name(root, name)))):
+                given.append(("\n".join(filter(None, needed.values())), refused))  # so one refusal is enough, also when the row of its text changes its form
+    # Claude Code writes the rows of an answer together at its end. A call that is not there yet belongs to a later answer than every refusal that is.
+    own_answer = answers.get(call)
+    read = "\n".join(text for text, brought_by in given if not own_answer or answers.get(brought_by) != own_answer)
     return [what for what, text in needed.items() if text and text not in read]
 
 
-def is_refusal(content: list, sentence: str) -> bool:
-    return any(block.get("type") == "tool_result" and re.match(r"PreToolUse:\S+ hook error: " + re.escape(sentence), str(block.get("content"))) for block in content)
+def refused_call(content: list, sentence: str) -> str:
+    return next((block["tool_use_id"] for block in content if block.get("type") == "tool_result"
+                 and re.match(r"PreToolUse:\S+ hook error: " + re.escape(sentence), str(block.get("content")))), "")
 
 
 def members_without_role(root: Path) -> str:
@@ -399,7 +404,7 @@ def on_tool(event: dict, root: Path) -> str:
     name = member_name(root, event["session_id"]) or os.environ.get(NEW_MEMBER, "")
     if not name:
         return ""
-    what = [] if event.get("agent_id") else lacks(root, name, Path(event.get("transcript_path", "")))
+    what = [] if event.get("agent_id") else lacks(root, name, Path(event.get("transcript_path", "")), event.get("tool_use_id", ""))
     if what:
         reason = ROLE_GIVEN.format(not_ready=NOT_READY.format(chat=chat_name(root, name)), lacks=" and ".join(what))
         return answer("PreToolUse", role_text(root, name) if "role text" in what else language_text(root), notice=lost_notice(root, name, what), refusal=reason)
