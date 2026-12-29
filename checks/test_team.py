@@ -19,7 +19,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Customer", "Memory and Docs"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -438,6 +438,13 @@ class TeamTest(unittest.TestCase):
         self.assertIn(b"team name <name>", self.command("take", ISSUE).stderr)
         self.command("name", "linux")
         self.assertIn(b"full address", self.command("take", "7").stderr)
+
+    def test_simplifier_checks_every_pull_request_before_qa_and_changes_nothing(self):
+        text = self.join("Simplifier", "chat")["additionalContext"]
+        for part in ("before QA, and again when fixes were added after a check", "**Not yours:** changing the pull request", "Report each part that nothing needs", '"Nothing to take out" is a full answer'):
+            self.assertIn(part, text)
+        self.assertIn("Every pull request goes to Simplifier first, and again when fixes were added", self.join("Team Lead", "lead")["additionalContext"])
+        self.assertIn("**Before the check:** Simplifier, for every pull request", (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8"))
 
     def test_team_lead_takes_a_task_before_the_brief_whatever_its_state(self):
         text = self.join("Team Lead", "lead")["additionalContext"]  # in the role: a chat that goes on with a task often does not load the skill
