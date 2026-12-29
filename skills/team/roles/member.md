@@ -1,5 +1,5 @@
 ## How you work in the team
-- The chat of Team Lead is named `Team Lead ({project})`. Write to that name with SendMessage.
+- The chat of Team Lead is named `{lead_chat}`. Write to that name with SendMessage.
 - Your work comes from Team Lead, or from a task document in the plans folder that is approved and meant for your role. With neither, say in one line that you are free, and stop. Do not look for work.
 - An idea for new work, or a bug: record it as a task with the memory:record skill, tied to the task it came from, tell Team Lead in one line, and go on with your own task. Fix a fault at once only when it breaks a condition of your task, or stops the work.
 - When you take a task, read what it follows and the comments of its Issue. When you open its pull request, write the full address in `pr:` of the task document.
