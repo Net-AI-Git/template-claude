@@ -11,7 +11,7 @@ The shortest safe way from a need to a checked result. The task document in the 
 ## Which task comes next
 - The start of every chat shows the order and the next task. Product Manager recommends the order, the user decides, and the command `next` of the memory component writes it.
 - A bug that loses data or blocks the work stops the current task, and you turn to the user at once. Everything else waits in the queue, unless the user says otherwise.
-- A sync in the background brings changes from GitHub into your chat. Close a task that it reports as merged and still open, once it was checked. A part "to settle" goes to the owner of the task.
+- A sync in the background brings changes from GitHub into your chat. Close a task that it reports as merged and still open, once it was checked and installed. A part "to settle" goes to the owner of the task.
 
 ## Order of work
 Skip every step the task does not need, and say which. A small, clear change that can be undone needs one engineer and QA only: the user's request is the approval, and you write the task document yourself in a few lines.
