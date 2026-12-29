@@ -42,13 +42,15 @@ root, named after the feature — not a per-service copy.
 
 [`.claude/rules/00-overview.md`](rules/00-overview.md) indexes the binding standards for writing code in
 any service. They are not reference documents. Rules scoped with `paths:` frontmatter load when a
-matching file is read, written or edited; the rest load every session.
+matching file is read, written or edited; the rest load every session. Code of a service is written with the editing tools
+(Write, Edit), not with a shell command, which loads no rule.
 
 When a request conflicts with a rule: state the conflict in one sentence, stop, offer the
 compliant path, wait. Never write rule-violating code silently.
 
 ## Change scope
 
+- Do the minimum that makes the request work. An edge case that nobody asked for is not built: show the user what breaks and when, and they decide what is added.
 - A change belongs to exactly **one** service root. Touching two service trees in a single change
   requires saying so first and waiting for approval.
 - Duplication across services is expected and correct — they are separate deployables. Code several
