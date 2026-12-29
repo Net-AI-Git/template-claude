@@ -27,6 +27,13 @@ class TeamTest(unittest.TestCase):
     def setUp(self):
         MemoryTest.setUp(self)
         self.team = self.project / "_memory" / "team"
+        self.set_clock(12)
+
+    def set_clock(self, hour):
+        """The component reads the clock of the computer. A time zone of its own moves that clock for one check, to the middle of the hour."""
+        now = datetime.now(timezone.utc)
+        west = (now.hour * 60 + now.minute - hour * 60 - 30 + 720) % 1440 - 720
+        self.env["TZ"] = f"XXX{'-' if west < 0 else ''}{abs(west) // 60}:{abs(west) % 60:02}"
 
     def hook(self, name, chat, component=TEAM, command="hook", **event):
         event = {"hook_event_name": name, "session_id": chat, "cwd": str(self.project), "transcript_path": str(self.transcript(chat)), **event}
@@ -371,6 +378,47 @@ class TeamTest(unittest.TestCase):
         for days, due in ((2, False), (3, True)):
             (self.team / "harness-review.txt").write_text(f"{datetime.now(timezone.utc).date() - timedelta(days=days)} Claude Code 2.1.300")
             self.assertEqual(is_due(), due, f"{days} days after the last one")
+
+    # quiet hours
+
+    def due(self, chat="lead"):
+        return json.loads(self.command("due", chat).stdout)
+
+    def test_no_question_reaches_the_user_at_night(self):
+        for role in ("Team Lead", "QA"):
+            self.join(role, role)
+        for hour in (7, 8, 22, 23):
+            self.set_clock(hour)
+            is_night = hour in (7, 23)
+            asked = self.hook("PreToolUse", "Team Lead", tool_name="AskUserQuestion", tool_input={})
+            self.assertEqual("It is night" in asked.get("permissionDecisionReason", ""), is_night, hour)
+            self.assertEqual("It is night" in self.due("Team Lead").get("close", ""), is_night, hour)
+            self.assertEqual("It is night" in str(self.hook("UserPromptSubmit", "Team Lead", prompt="Go on.")), is_night, hour)
+            self.assertIn("Only Team Lead asks", self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
+            self.assertEqual((self.due("QA"), self.due("another chat")), ({}, {}))
+            self.assertNotIn("It is night", str(self.hook("UserPromptSubmit", "QA", prompt="Go on.")))
+
+    def test_what_was_saved_at_night_reaches_the_lead_once_in_the_morning(self):
+        self.join("Team Lead", "lead")
+        self.set_clock(8)
+        self.mem("new", "handoff", "The build goes on tomorrow", "--to", "Team Lead", text="Next: go on.")
+        self.assertEqual(self.due(), {})
+        for title in ("Question for the user: A or B?", "To install in the morning: pull request 7"):
+            self.set_clock(3)
+            self.mem("new", "handoff", title, "--to", "Team Lead", text="Next: in the morning.")
+            self.assertNotIn("prompt", self.due())
+            self.set_clock(8)
+            prompt = self.due()["prompt"]
+            self.assertIn(title, prompt)
+            self.assertNotIn("The build goes on", prompt)
+            self.assertEqual(self.due()["prompt"], prompt, "a prompt that got lost comes again")
+            self.hook("UserPromptSubmit", "lead", prompt=prompt)
+            self.assertEqual(self.due(), {}, "once a morning")
+            (self.team / "morning.txt").write_text("2020-01-01")
+            self.assertEqual(self.due()["prompt"], prompt, "the next morning, when it is still open")
+            self.mem("new", "handoff", "Settled", "--closes", re.search(r"\[(\w+)\]", prompt)[1], text="Done.")
+            self.assertEqual(self.due(), {})
+            (self.team / "morning.txt").unlink()
 
     # opening chats
 

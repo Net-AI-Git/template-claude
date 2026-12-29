@@ -12,7 +12,7 @@ import sys
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -33,6 +33,16 @@ LEAD = "Team Lead"
 HARNESS = "Harness Engineer"
 REVIEW_DAYS = 3
 SYNC_MINUTES = 10
+NIGHT_STARTS, NIGHT_ENDS = 23, 8  # hours of the clock of this computer
+SAVED_QUESTION, SAVED_INSTALL = "Question for the user:", "To install in the morning:"
+NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00: the user is asleep, and no question can be opened. Save each question with the "
+         f"memory:record skill as a handoff to {LEAD}, titled `{SAVED_QUESTION} ...`, with its options and your recommendation. A merge into the shared work "
+         f"branch after QA needs no question in these hours. Merge nothing into the main branch, and install nothing: save each install that waits as a "
+         f"handoff to {LEAD}, titled `{SAVED_INSTALL} ...`. Then go on with other approved work. When there is none, end your turn with only this "
+         "sentence, in the language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
+MORNING = "Good morning. This waited for the end of the night:"
+MORNING_WORK = ("Bring the user all the questions together. Install what waits to be installed, the way it is done by day. "
+                "Close each handoff when its question is answered or its install is done.")
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
@@ -131,6 +141,26 @@ def last_review(root: Path) -> tuple:
         return line, (mem.now().date() - date.fromisoformat(line[:10])).days >= REVIEW_DAYS
     except ValueError:
         return "never", True
+
+
+def is_night() -> bool:
+    return not NIGHT_ENDS <= datetime.now().hour < NIGHT_STARTS
+
+
+def saved_for_the_morning(root: Path) -> list:
+    return [record for record in mem.active(root / mem.FOLDER, "handoff") if record["title"].startswith((SAVED_QUESTION, SAVED_INSTALL))]
+
+
+def due(root: Path, session: str) -> dict:
+    """What the clock in hooks/clock.js does now in this chat: `close` ends an open question, `prompt` starts a turn."""
+    if split_name(member_name(root, session))[0] != LEAD:
+        return {}
+    if is_night():
+        return {"close": NIGHT}
+    saved = saved_for_the_morning(root)
+    if not saved or read_line(root, "morning.txt") == date.today().isoformat():
+        return {}
+    return {"prompt": "\n".join([MORNING, *(f"- [{mem.short_id(record)}] {record['title']}" for record in saved), MORNING_WORK])}
 
 
 def chat_language(root: Path) -> str:
@@ -342,6 +372,11 @@ def command_language(root: Path, words: list) -> int:
     return 0
 
 
+def command_due(root: Path, words: list) -> int:
+    print(json.dumps(due(root, " ".join(words))))
+    return 0
+
+
 def command_reviewed(root: Path, words: list) -> int:
     version = " ".join(words)
     if not re.fullmatch(r"\d+(\.\d+)+", version):
@@ -383,13 +418,15 @@ def on_prompt(event: dict, root: Path) -> str:
     prompt = event.get("prompt", "")
     prompt = prompt[HOST_BLOCKS.match(prompt).end():]
     from_other_chat = prompt.startswith(OTHER_CHAT)
+    if prompt.startswith(MORNING):  # written only when it arrived, so a prompt that got lost comes again a minute later
+        write_line(root, "morning.txt", date.today().isoformat())
     asked = None if from_other_chat else ROLE_LINE.match(prompt)
     if not asked:
         name = member_name(root, event["session_id"])
         has_old_name = name and event.get("session_title") not in (None, chat_name(root, name))  # open since before the names changed, or renamed by hand
         what = lacks(root, name, Path(event.get("transcript_path", ""))) if name else []
         reminders = [role_text(root, name) if has_old_name or "role text" in what else language_text(root), ANSWER_REMINDER if from_other_chat else "",
-                     members_without_role(root) if split_name(name)[0] == LEAD else ""] if name else []
+                     *([members_without_role(root), NIGHT if is_night() else ""] if split_name(name)[0] == LEAD else [])] if name else []
         text = "\n\n".join(filter(None, reminders))
         if not text and not from_other_chat and ROLE_LINE.search(prompt):
             return json.dumps({"systemMessage": "team: this chat did not join the team. The line with the role must be the first line of a message."})
@@ -410,7 +447,9 @@ def on_tool(event: dict, root: Path) -> str:
         return answer("PreToolUse", role_text(root, name) if "role text" in what else language_text(root), notice=lost_notice(root, name, what), refusal=reason)
     is_lead = split_name(name)[0] == LEAD
     if event["tool_name"] == "AskUserQuestion":
-        return "" if is_lead else refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
+        if is_lead:
+            return refuse(NIGHT) if is_night() else ""
+        return refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
     if is_lead and event["tool_name"] == "SendMessage":
         told = members_without_role(root)
         return answer("PreToolUse", told) if told else ""
@@ -468,17 +507,17 @@ def main() -> int:
     if sys.argv[1:] == ["roster"]:
         print(roster(mem.find_root(Path.cwd())))
         return 0
-    command = {"open": command_open, "language": command_language, "reviewed": command_reviewed}.get(" ".join(sys.argv[1:2]))
+    command = {"open": command_open, "language": command_language, "reviewed": command_reviewed, "due": command_due}.get(" ".join(sys.argv[1:2]))
     if command:
         try:
-            root = mem.find_root(Path.cwd())
+            root = mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()))
             if not mem.is_allowed(root):
                 raise mem.MemError(f"{root.as_posix()} is no project folder, so nothing was done")
             return command(root, sys.argv[2:])
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team language <language> | team reviewed <version> | team open [member ...]', file=sys.stderr)
+    print('usage: team roster | team language <language> | team reviewed <version> | team due <chat> | team open [member ...]', file=sys.stderr)
     return 1
 
 
