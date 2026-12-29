@@ -53,19 +53,20 @@ class SharedIssue:
         return ""
 
 
+def zone_where_it_is(hour):
+    """The component reads the clock of the computer. A time zone of its own moves that clock for one check, to the middle of the hour."""
+    now = datetime.now(timezone.utc)
+    west = (now.hour * 60 + now.minute - hour * 60 - 30 + 720) % 1440 - 720
+    return f"XXX{'-' if west < 0 else ''}{abs(west) // 60}:{abs(west) % 60:02}"
+
+
 class TeamTest(unittest.TestCase):
     tearDown, git, mem = MemoryTest.tearDown, MemoryTest.git, MemoryTest.mem
 
     def setUp(self):
         MemoryTest.setUp(self)
         self.team = self.project / "_memory" / "team"
-        self.set_clock(12)
-
-    def set_clock(self, hour):
-        """The component reads the clock of the computer. A time zone of its own moves that clock for one check, to the middle of the hour."""
-        now = datetime.now(timezone.utc)
-        west = (now.hour * 60 + now.minute - hour * 60 - 30 + 720) % 1440 - 720
-        self.env["TZ"] = f"XXX{'-' if west < 0 else ''}{abs(west) // 60}:{abs(west) % 60:02}"
+        self.env["TZ"] = zone_where_it_is(12)
 
     def hook(self, name, chat, component=TEAM, command="hook", **event):
         event = {"hook_event_name": name, "session_id": chat, "cwd": str(self.project), "transcript_path": str(self.transcript(chat)), **event}
@@ -420,7 +421,7 @@ class TeamTest(unittest.TestCase):
         for role in ("Team Lead", "QA"):
             self.join(role, role)
         for hour in (7, 8, 22, 23):
-            self.set_clock(hour)
+            self.env["TZ"] = zone_where_it_is(hour)
             is_night = hour in (7, 23)
             asked = self.hook("PreToolUse", "Team Lead", tool_name="AskUserQuestion", tool_input={})
             self.assertEqual("It is night" in asked.get("permissionDecisionReason", ""), is_night, hour)
@@ -432,14 +433,14 @@ class TeamTest(unittest.TestCase):
 
     def test_what_was_saved_at_night_reaches_the_lead_once_in_the_morning(self):
         self.join("Team Lead", "lead")
-        self.set_clock(8)
+        self.env["TZ"] = zone_where_it_is(8)
         self.mem("new", "handoff", "The build goes on tomorrow", "--to", "Team Lead", text="Next: go on.")
         self.assertEqual(self.due(), {})
         for title in ("Question for the user: A or B?", "To install in the morning: pull request 7"):
-            self.set_clock(3)
+            self.env["TZ"] = zone_where_it_is(3)
             self.mem("new", "handoff", title, "--to", "Team Lead", text="Next: in the morning.")
             self.assertNotIn("prompt", self.due())
-            self.set_clock(8)
+            self.env["TZ"] = zone_where_it_is(8)
             prompt = self.due()["prompt"]
             self.assertIn(title, prompt)
             self.assertNotIn("The build goes on", prompt)
