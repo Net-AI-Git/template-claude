@@ -244,7 +244,7 @@ def load_agent() -> tuple[str, dict]:
     _, frontmatter, body = open(AGENT_FILE, encoding="utf-8").read().split("---", 2)
     fields = dict(line.split(": ", 1) for line in frontmatter.strip().splitlines())
     agent = {"description": fields["description"], "prompt": body.strip(), "tools": [tool.strip() for tool in fields["tools"].split(",")],
-             "model": fields["model"], "maxTurns": int(fields["maxTurns"]), "omitClaudeMd": fields.get("omitClaudeMd") == "true"}
+             "model": fields["model"], "effort": fields["effort"], "maxTurns": int(fields["maxTurns"]), "omitClaudeMd": fields.get("omitClaudeMd") == "true"}
     return fields["name"], agent
 
 
@@ -275,7 +275,7 @@ def parse_findings(result_text: str) -> list[dict] | None:
 
 
 def run_reviewer(cli: str, agent_name: str, agent: dict, rule: str, relative_path: str, content: str, lines: list[int]) -> list[dict] | None:
-    command = [cli, "-p", "--agents", json.dumps({agent_name: agent}), "--agent", agent_name,
+    command = [cli, "-p", "--agents", json.dumps({agent_name: agent}), "--agent", agent_name, "--effort", agent["effort"],  # -p ignores the level inside --agents
                "--setting-sources", "user", "--output-format", "json", "--no-session-persistence", "--permission-mode", "dontAsk",
                "--settings", json.dumps({"disableAllHooks": True})]  # a Stop hook of the user may send the findings back as open questions, until the answer is empty
     try:

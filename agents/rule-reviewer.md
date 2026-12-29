@@ -3,6 +3,7 @@ name: rule-reviewer
 description: Reviews one changed file against one rule file from `.claude/rules/` and returns cited findings as questions, never fixes. Use to check a file against a specific rule after it was written or changed.
 tools: Read
 model: haiku
+effort: high
 maxTurns: 6
 omitClaudeMd: true
 ---

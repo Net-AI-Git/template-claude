@@ -86,6 +86,12 @@ def member_name(root: Path, session: str) -> str:
     return member_of(root, session).get("name", "")
 
 
+def level_of(root: Path, session: str) -> str:
+    """The level of thinking in the row of the member's role, for a chat that did not set one itself."""
+    row = re.search(rf"^\| {re.escape(member_of(root, session).get('role', ''))} \| (\w+) \|", (PLUGIN / "levels.md").read_text(encoding="utf-8"), flags=re.MULTILINE)
+    return row[1] if row else ""
+
+
 def split_name(name: str) -> tuple:
     """'ai engineer 2' -> ('AI Engineer', 'AI Engineer 2'). There is only one lead, so that role takes no number."""
     base, number = re.fullmatch(r"(.*?)\s*(\d*)", " ".join(name.split())).groups()
@@ -154,7 +160,7 @@ def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
     texts = [f"# You are {name}, at Staff level, in this project's team ({VERSION})", language_text(root)]
-    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)) for part in parts]
+    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)).replace("{levels}", (PLUGIN / "levels.md").as_posix()) for part in parts]
     if role == LEAD:
         texts += [roster(root), f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
@@ -384,6 +390,9 @@ def main() -> int:
         return 0
     if sys.argv[1:] == ["roster"]:
         print(roster(mem.find_root(Path.cwd())))
+        return 0
+    if sys.argv[1:2] == ["level"] and len(sys.argv) == 3:  # asked by hooks/level.js at the start of a turn
+        print(level_of(mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())), sys.argv[2]))
         return 0
     command = {"open": command_open, "language": command_language, "reviewed": command_reviewed}.get(" ".join(sys.argv[1:2]))
     if command:

@@ -38,7 +38,7 @@ def review(reviewer, *paths):
     hook.rule_globs = lambda: {"11-services.md": [re.compile(".*")]}
     hook.turn_changes = lambda *_: [(path, "VALUE = 1\n", "VALUE = 2\n") for path in paths]
     hook.resolve_cli = lambda: "no reviewer"
-    hook.load_agent = lambda: ("rule-reviewer", {"model": "haiku"})
+    hook.load_agent = lambda: ("rule-reviewer", {"model": "haiku", "effort": "high"})
     printed = []
     hook.print = printed.append
     hook.review({"session_id": "check", "cwd": os.getcwd()})
@@ -72,7 +72,7 @@ class FindingsTest(unittest.TestCase):
             count = "import json, sys; print(json.dumps([{'line': len(sys.stdin.buffer.read())}]))"
             return subprocess.run([sys.executable, "-c", count, *command[1:]], input=prompt, capture_output=True).stdout.decode()
         content = "VALUE = 2  # × one of many lines\n" * 5000
-        findings = load(reviewer).run_reviewer("claude", "rule-reviewer", {}, "11-services.md", "svc/a.py", content, [1])
+        findings = load(reviewer).run_reviewer("claude", "rule-reviewer", {"effort": "high"}, "11-services.md", "svc/a.py", content, [1])
         self.assertEqual(findings, [{"line": len(f"svc/a.py\n{content}".encode())}])
 
     def test_no_hook_of_the_user_runs_in_a_reviewer(self):

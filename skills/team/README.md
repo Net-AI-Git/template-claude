@@ -33,6 +33,7 @@ Harness Engineer keeps up with Claude Code: it reads the official documentation,
 | Team Lead cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
+| A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level in every brief, and a member moves one level by itself |
 
 The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text.
 
@@ -42,7 +43,8 @@ The component never changes permissions. Without a rule in the project's setting
 | `roles/` | One text for each role, and one for everybody |
 | `agents/` | `team:qa` and `team:customer`, which start every check from nothing |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
-| `hooks/` | What runs when. `register.js` is the part about the question window, and `claude plugin test <this folder>` checks it |
+| `hooks/` | What runs when. `register.js` is the part about the question window, `level.js` the one about the level of thinking, and `claude plugin test <this folder>` checks both |
+| `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
 | `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `harness-review.txt`: the last harness review. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
@@ -55,6 +57,8 @@ Delete this folder, and `_memory/team/`. Memory goes on without it. The chats st
 - Two projects whose folders have the same name also have the same chat names, and their messages can still reach the wrong team.
 - After a window reload a member sleeps until its tab is shown. Ask Team Lead to wake the team, or click the tab.
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
-- Not following that Stop hook needs Claude Code 2.1.287 or newer, and an organization that manages Claude Code can turn it off. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
+- Not following that Stop hook, and the levels of thinking, need Claude Code 2.1.299 or newer, and an organization that manages Claude Code can turn them off. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
+- In the chat of a member, the level of thinking that you pick by hand has no effect. Tell the member which level you want.
+- A new level starts with a new turn. A member that changes it ends its turn, and the next one starts by itself.
 - Keep all chats in the same permission mode. Otherwise messages may wait for approval.
 - Work costs, not open chats. As many tasks run at the same time as there are members for them.
