@@ -128,9 +128,11 @@ class TeamTest(unittest.TestCase):
         self.assertIn("every pull request at the same time also to Security", lead)
         self.assertIn("the answer of Security for the last commit", lead)
         self.assertIn("When the team has no Security yet, open it with the team:recruit skill before the merge", lead)
-        self.assertRegex(lead, r"does not stop the feature by itself. Decide what is done, and record it as a decision[^\n]*Until the fix is installed[^\n]*names only the component")
-        self.assertIn("go to Team Lead by message only until the fix is installed", security)  # a task becomes an Issue, which can be public
-        for part in ("vulnerabilities, passwords or keys that are exposed, and permissions that are wider", '"Nothing found" is a full answer', "Never write a password or a key itself"):
+        self.assertRegex(lead, r"does not stop the feature by itself. Decide what is done, and record it as a decision")
+        for role in ROLES:  # a task becomes an Issue, which can be public
+            text = self.join(role, f"chat-{role}")["additionalContext"]
+            self.assertEqual(text.count("stay in messages with Team Lead until the fix is installed"), 1, role)
+        for part in ("vulnerabilities, passwords or keys that are exposed, and permissions that are wider", '"Nothing found" is a full answer'):
             self.assertIn(part, security)
         skill = (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8")
         for part in ("at the same time Security, for every pull request", "No merge before Security answered for the last commit"):
