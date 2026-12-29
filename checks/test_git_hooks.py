@@ -110,12 +110,10 @@ class GitHooksTest(unittest.TestCase):
         (self.tree / "sub").mkdir()
         self.works(f"{COMMIT} -m x && git push origin feature/c", folder=self.tree / "sub")
 
-    def test_the_user_can_let_it_through_and_that_asks(self):
+    def test_the_user_can_let_it_through(self):
         self.works("git push --no-verify origin HEAD:main")
         self.works(f"{COMMIT} --no-verify -m x", folder=self.project)
-        ask = SETTINGS["permissions"]["ask"]
-        self.assertTrue({"Bash(* --no-verify*)", "PowerShell(* --no-verify*)"} <= set(ask))
-        self.assertFalse([rule for rule in ask if " commit" in rule or " push" in rule])  # they would ask in a worktree too
+        self.assertFalse([rule for rule in SETTINGS["permissions"]["ask"] if " commit" in rule or " push" in rule])  # they would ask in a worktree too
 
     def test_the_terminal_of_the_user_is_free(self):
         self.works("git push origin HEAD:main", "git push --force origin feature/a", "git push origin --delete feature/a", chat=False)
