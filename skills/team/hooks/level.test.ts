@@ -44,6 +44,14 @@ test('a level starts with the next turn, which starts by itself, and holds', asy
   expect(submitted.length).toBe(1)
 })
 
+test('an agent cannot change the level of the chat that started it', async ($, on) => {
+  const { seen, submitted } = engine(on, 'high')
+  const answer: any = await $.tool.call({ tool: 'mcp__team__set_level', level: 'low', agentId: 'agent-1' } as any)
+  expect(answer.deny).toContain('An agent has no level to set')
+  expect(await turn($, seen)).toEqual(['high', 'high'])
+  expect(submitted.length).toBe(0)
+})
+
 test('a chat without a role keeps its own level, and so does an agent', async ($, on) => {
   const { seen } = engine(on, '')
   expect(await turn($, seen)).toEqual(['xhigh', 'xhigh'])

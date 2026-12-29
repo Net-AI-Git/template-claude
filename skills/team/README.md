@@ -61,7 +61,7 @@ Delete this folder, and `_memory/team/`. Memory goes on without it. The chats st
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
 - Not following that Stop hook needs Claude Code 2.1.287 or newer, and it does not work on an account of an organization: there Claude Code passes over this part of a component that a user installed. A member is then sent to the question window, is refused there, and loses a turn. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
 - The levels of thinking need Claude Code 2.1.299 or newer, and they do not work on an account of an organization, for the same reason. A chat then keeps the level that Claude Code gave it.
-- In the chat of a member, the level of thinking that you pick by hand has no effect. Tell the member which level you want.
+- In every chat with a role, also the one of Team Lead, the level of thinking that you pick by hand, such as with `/effort`, has no effect. Tell the chat which level you want.
 - A new level starts with a new turn. A member that changes it ends its turn, and the next one starts by itself.
 - Claude Code cancels a hook of this component after 20 seconds, which happens on a loaded computer. A member that lost its role that way, and also the hook of its next message, can still answer in words without it. Its tool calls are refused until it has read the role, except a call whose own hook is cancelled as well.
 - A chat that you open yourself with `Team role: <name>` is no member when the hook of that message was cancelled. Write the line again.
