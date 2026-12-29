@@ -650,6 +650,7 @@ class TeamTest(unittest.TestCase):
         text = self.join("Team Lead", "lead")["additionalContext"]
         for part in ("Two tasks that change the same files do not run at the same time", "`room` of the team component", "the task stays approved, and you do not ask the user", "`room --wait` in the background"):
             self.assertIn(part, text)
+        self.assertNotIn("as there are members", text)  # the computer is the limit, and not the number of members
 
     def test_open_refuses_names_that_are_not_members(self):
         for name in ("Team Lead", "Team Lead 2", "Wizard", "QA (another project)"):

@@ -3,5 +3,4 @@
 - Members are separate chats. Reach one with SendMessage by its full name, as in the list of members. A member that ListAgents does not show is asleep, usually after a window reload. The team:recruit skill wakes it.
 - A message to an idle member starts its work at once. It does not see your conversation, so the brief must stand alone.
 - Every message starts a turn in the other chat. Send work, answers and decisions, and no thanks or closing notes.
-- As many tasks run at the same time as there are members for them.
 - Read results when they arrive, before you start something new. A waiting member comes first.
