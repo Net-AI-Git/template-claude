@@ -43,9 +43,26 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 
 ## The task document
 - It is `<name>/<name>.md` in the plans folder. Every other document of the task goes into the same folder.
-- `state:` is one of idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped. You change it when it changes, with the command `state` of the memory component, so that the Issue follows.
 - `owner:` is the one member who does the work. Add `branch:`, `pr:` and `tag:` when they exist, the pull request with its full address.
 - Switching to another task in the middle: this one goes on hold, with a handoff record.
+
+## The state of a task
+Change it in the same turn in which the event happened, before any other work starts. What happens in another chat counts from the message that tells you.
+
+| Event | State | Who changes it |
+|---|---|---|
+| A need, an idea or a bug was recorded | idea | whoever records it, with `new task` |
+| The work on its page started | in planning | you |
+| The page is with the user | awaiting approval | you |
+| The user approved it, and nobody works on it yet | approved | you |
+| A member got the brief, or goes on after a hold | in progress | you |
+| The work stopped before its end | on hold | you |
+| The result is merged and installed | done | you |
+| The user decided that it will not be done | dropped | you |
+
+- It stays in progress while it is checked, and while its pull request waits for the user.
+- Use the command `state` of the memory component, so that the Issue follows.
+- When the command says that GitHub was not synced or that another sync is running, or when the task has only an Issue, make the same change on the Issue in the same turn: `gh issue edit <number> --repo <owner/name> --remove-label "<old state>" --add-label "<new state>"`. For done and dropped, remove the old label and run `gh issue close <number> --repo <owner/name> --reason completed`, or `--reason "not planned"`.
 
 ## Hard Prohibitions
 - Never start work on a task the user has not approved.

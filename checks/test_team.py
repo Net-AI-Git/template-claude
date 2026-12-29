@@ -354,6 +354,14 @@ class TeamTest(unittest.TestCase):
         self.assertNotIn("A contradiction goes to Team Lead", text)
         self.assertRegex(text, r"first with the members who wrote the records[\s\S]*Team Lead gets only")
 
+    def test_every_state_of_a_task_has_an_event_and_someone_who_sets_it(self):
+        text = (TEAM / "skills" / "run-task" / "SKILL.md").read_text(encoding="utf-8")
+        rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in text.split("## The state of a task")[1].split("\n## ")[0].split("\n") if line.startswith("|")][2:]
+        states = re.search(r"^OPEN_TASK_STATES = (\[.+\])\nTASK_STATES = \[\*OPEN_TASK_STATES, (.+)\]$", (TEAM.parent / "memory" / "bin" / "mem.py").read_text(encoding="utf-8"), flags=re.MULTILINE)
+        self.assertEqual(sorted(state for _, state, _ in rows), sorted(json.loads(states[1]) + json.loads(f"[{states[2]}]")))
+        self.assertTrue(all(event and who for event, _, who in rows))
+        self.assertIn("in the same turn", self.join("Team Lead", "lead")["additionalContext"])
+
     def test_the_module_knows_a_member_by_the_first_line_of_its_role(self):
         """The module sees no session of ours, only the text that the hook gave the chat."""
         [module] = self.registered()["modules"]
