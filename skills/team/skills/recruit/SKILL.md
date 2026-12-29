@@ -14,10 +14,10 @@ Compare the members with ListAgents. `<command> roster` lists them as they are n
 - Compare the whole name, with the project. The same role with another project behind it is a member of another team, and does not count.
 - On the list, and not in ListAgents or there only as `Remote Control`: asleep. It keeps its role and its history. Only an `interactive` row is a chat that is up on this computer.
 - Not on the list: not created yet.
-- Another member of a role that exists: ask the user first, and name the task that waits and the members that are busy. The name gets the next number, such as `AI Engineer 2`.
+- Another member of a role that exists: open one when an approved task waits and every member of that role is busy, at any hour and without asking the user. The name gets the next number, such as `AI Engineer 2`.
 
 ### Step 2: open
-Tell the user to stay in this window until you are done, then run it as one plain command, in the background: a whole team takes about five minutes, one tab after the other.
+Tell the user to stay in this window until you are done, and run it at once, without waiting for an answer. Run it as one plain command, in the background: a whole team takes about five minutes, one tab after the other.
 
 ```bash
 <command> open                             # creates every role that is not in the team yet
@@ -33,6 +33,7 @@ Say which members are up. After a first setup, or when a member was added, expla
 3. Give it a name.
 
 ## Gotchas
+- "its chat has no role text": Claude Code cancelled a hook, mostly because the computer is loaded. The member is in the team, and gets its role with its next message, before it works. Tell the user which one it is. There is no need to open it again.
 - The first time, VS Code asks the user whether the extension may open a link. Until they answer, no tab opens. Say so before you run it: choose Open, and mark that it should not ask again.
 - The tabs open in the VS Code window that was used last. When it belongs to another project, an empty chat opens there with "Couldn't open that session here". The members exist all the same: ask the user to go to this project's window, and run `open` again with their names.
 - A tab starts its chat only while it is shown. That is why the tabs open one by one, and why another tab in front stops them.

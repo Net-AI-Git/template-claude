@@ -20,18 +20,20 @@ Do not copy `_memory/` or the plans folder. They belong to the project they were
 ## Tasks and GitHub
 While you work with Team Lead, its chat brings the tasks and the GitHub Issues of the project in line, in the background and at most every 10 minutes. What changed reaches Team Lead with your next message. **The first sync opens an Issue for every open task in the plans folder.** The README of `memory` says how a sync works.
 
+Teams on several computers can share the Issues of one repository. Give each team a name once, on its own computer: `bash .claude/skills/team/bin/team name linux`. Team Lead then puts the label `team: linux` on a task before the work on it starts, and leaves a task with the label of another team alone. When two teams take a task in the same seconds, the first label stays.
+
 ## The roles
 Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, QA, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
 
-Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. A week after its last review, Team Lead sends it a new one the next time that chat is opened.
+Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. Three days after its last review, Team Lead sends it a new one the next time that chat is opened.
 
 ## What is enforced, and what is only asked
 | Enforced by a hook | Written in the role |
 |---|---|
 | A member cannot open a question window. Only Team Lead can | Results and questions go to Team Lead |
-| A Stop hook that sends every chat to the question window is not followed in the chat of a member | An approval that the user gave Team Lead counts for every member, with the id of its record |
+| A Stop hook that sends every chat to the question window is not followed in the chat of a member. Not on an account of an organization, see the known limits | An approval that the user gave Team Lead counts for every member, with the id of its record |
 | Team Lead cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
-| A chat keeps its role after compaction and when it is opened again | No work without an approved task |
+| A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
 
 The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text.
@@ -44,7 +46,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, and `claude plugin test <this folder>` checks it |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `harness-review.txt`: the last harness review. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
+| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, and `team language <language>` changes the language of the chats.
 
@@ -55,6 +57,8 @@ Delete this folder, and `_memory/team/`. Memory goes on without it. The chats st
 - Two projects whose folders have the same name also have the same chat names, and their messages can still reach the wrong team.
 - After a window reload a member sleeps until its tab is shown. Ask Team Lead to wake the team, or click the tab.
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
-- Not following that Stop hook needs Claude Code 2.1.287 or newer, and an organization that manages Claude Code can turn it off. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
+- Not following that Stop hook needs Claude Code 2.1.287 or newer, and it does not work on an account of an organization: there Claude Code passes over this part of a component that a user installed. A member is then sent to the question window, is refused there, and loses a turn. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
+- Claude Code cancels a hook of this component after 20 seconds, which happens on a loaded computer. A member that lost its role that way, and also the hook of its next message, can still answer in words without it. Its tool calls are refused until it has read the role, except a call whose own hook is cancelled as well.
+- A chat that you open yourself with `Team role: <name>` is no member when the hook of that message was cancelled. Write the line again.
 - Keep all chats in the same permission mode. Otherwise messages may wait for approval.
 - Work costs, not open chats. As many tasks run at the same time as there are members for them.

@@ -6,7 +6,9 @@ that is already uncommitted — so the review sees only what changes during this
 (changed file, matching rule) pair, in parallel, on the agent's own model. Their findings go back to the main session as questions to
 weigh — the main session alone edits. A second round reviews only what the main session changed in response; no third round runs.
 Several chats share the project, each on a worktree under `.claude/worktrees/`: a chat's review covers the working copy it stands in and those it wrote to.
-`track-read` (PreToolUse on Read): records each rule that a Read put into context — the rule file itself, or every rule matching the file read.
+`track-load` (InstructionsLoaded): records each rule that Claude Code put into context together with a file it governs. It comes after the whole answer.
+`track-read` (PostToolUse on Read) and `end-answer` (PostToolBatch): record a rule file that the chat read itself, from the next answer on —
+Claude wrote every call of one answer before it read the result of any, and a Read that was refused has no PostToolUse.
 `require-rules` (PreToolUse on Write|Edit): denies a write whose governing rules are not recorded, and names the rule files to Read first —
 a path-scoped rule loads together with the Write or Edit that matches it, so the first write would otherwise be composed without it.
 `reset-rules` (SessionStart, matcher `compact|clear`): forgets the recorded rules, since compaction and /clear drop them from context.
@@ -264,14 +266,24 @@ def reviewer_prompt(rule: str, relative_path: str, content: str, lines: list[int
 
 
 def parse_findings(result_text: str) -> list[dict] | None:
-    start = result_text.find("[")
-    if start < 0:
-        return None
-    try:
-        findings, _ = json.JSONDecoder(strict=False).raw_decode(result_text[start:])
-    except ValueError:
-        return None
-    return findings if isinstance(findings, list) else None
+    """The list of findings in an answer, or None when it holds none: a sentence can hold a bracket too, such as `Line [1] looks fine`."""
+    for bracket in re.finditer(r"\[", result_text):
+        try:
+            findings, _ = json.JSONDecoder(strict=False).raw_decode(result_text, bracket.start())
+        except ValueError:
+            continue
+        if findings and all(isinstance(finding, dict) for finding in findings):
+            return findings
+    # `[]` as the end of the answer, or alone in its line; in a sentence it is code that the reviewer writes about
+    is_empty_list = re.search(r"(?<!\[)\[\s*\](?!\])\W*\Z|^[^\w\[]*\[\s*\][^\w\]]*$", result_text, flags=re.MULTILINE)
+    return [] if is_empty_list else None
+
+
+def result_of(output: object) -> str | None:
+    """The answer in what the program printed: one object, or a list of all messages for a user with `verbose` in the settings."""
+    messages = output if isinstance(output, list) else [output]
+    result = next((message for message in messages if isinstance(message, dict) and "result" in message), {})
+    return result["result"] if isinstance(result.get("result"), str) and not result.get("is_error") else None
 
 
 def run_reviewer(cli: str, agent_name: str, agent: dict, rule: str, relative_path: str, content: str, lines: list[int]) -> list[dict] | None:
@@ -282,32 +294,41 @@ def run_reviewer(cli: str, agent_name: str, agent: dict, rule: str, relative_pat
         # the prompt holds the whole file, and Windows limits the length of a command; as bytes, since text gets Windows line ends on the way
         completed = subprocess.run(command, input=reviewer_prompt(rule, relative_path, content, lines).encode(), cwd=PROJECT_DIR, capture_output=True,
                                    timeout=REVIEWER_TIMEOUT, env=dict(os.environ, RULES_REVIEW_RUNNING="1"))
-        output = json.loads(completed.stdout)
+        result_text = result_of(json.loads(completed.stdout))
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
-    if output.get("is_error"):
-        return None
-    return parse_findings(output.get("result") or "")
+    return parse_findings(result_text or "")
 
 
 def format_finding(relative_path: str, rule: str, finding: dict) -> str:
     return f'- {relative_path}:{finding.get("line")} — {rule} §{finding.get("section")} — "{finding.get("quote")}" — {finding.get("question")}'
 
 
-def loaded_rules_dir(hook_input: dict) -> str:
-    return os.path.join(session_dir(hook_input["session_id"]), "loaded-rules", hook_input.get("agent_id") or "main")
+def rules_dir(hook_input: dict, state: str) -> str:
+    """One file for each rule: `read` until the answer that read it is over, then `loaded`. An agent has a context of its own."""
+    return os.path.join(session_dir(hook_input["session_id"]), f"{state}-rules", hook_input.get("agent_id") or "main")
+
+
+def record_rule(hook_input: dict, state: str, file_path: str) -> None:
+    if os.path.normcase(os.path.dirname(os.path.abspath(file_path))) != os.path.normcase(os.path.abspath(RULES_DIR)):
+        return
+    os.makedirs(rules_dir(hook_input, state), exist_ok=True)
+    open(os.path.join(rules_dir(hook_input, state), os.path.basename(file_path)), "w").close()
+
+
+def track_load(hook_input: dict) -> None:
+    record_rule(hook_input, "loaded", hook_input["file_path"])
 
 
 def track_read(hook_input: dict) -> None:
-    file_path = os.path.abspath(hook_input.get("tool_input", {}).get("file_path", ""))
-    if os.path.normcase(os.path.dirname(file_path)) == os.path.normcase(os.path.abspath(RULES_DIR)):
-        rules = [os.path.basename(file_path)]
-    else:
-        relative_path = relative_to_project(file_path)
-        rules = matching_rules(relative_path, rule_globs()) if relative_path else []
-    os.makedirs(loaded_rules_dir(hook_input), exist_ok=True)
-    for rule in rules:
-        open(os.path.join(loaded_rules_dir(hook_input), rule), "w").close()
+    record_rule(hook_input, "read", hook_input["tool_input"]["file_path"])
+
+
+def end_answer(hook_input: dict) -> None:
+    read_dir = rules_dir(hook_input, "read")
+    for rule in os.listdir(read_dir) if os.path.isdir(read_dir) else []:
+        record_rule(hook_input, "loaded", os.path.join(RULES_DIR, rule))
+    shutil.rmtree(read_dir, ignore_errors=True)
 
 
 def require_rules(hook_input: dict) -> None:
@@ -317,16 +338,18 @@ def require_rules(hook_input: dict) -> None:
     os.makedirs(session_dir(hook_input["session_id"]), exist_ok=True)
     with open(written_copies_file(hook_input["session_id"]), "a", encoding="utf-8") as handle:
         handle.write(working_copy(relative_path) + "\n")
-    missing = [rule for rule in matching_rules(relative_path, rule_globs()) if not os.path.isfile(os.path.join(loaded_rules_dir(hook_input), rule))]
+    missing = [rule for rule in matching_rules(relative_path, rule_globs()) if not os.path.isfile(os.path.join(rules_dir(hook_input, "loaded"), rule))]
     if not missing:
         return
-    rule_paths = ", ".join(f"`.claude/rules/{rule}`" for rule in missing)
-    reason = f"The rules that govern `{relative_path}` are not in context. Read {rule_paths} with the Read tool, then write the file again following them."
+    rule_names = ", ".join(f"`{rule}`" for rule in missing)
+    reason = (f"The rules that govern `{relative_path}` were not in context when you wrote this. Read {rule_names} in `{RULES_DIR.replace(os.sep, '/')}` "
+              "with the Read tool, except those that reached you since, then write the file again following them.")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
 
 
 def reset_rules(hook_input: dict) -> None:
-    shutil.rmtree(loaded_rules_dir(hook_input), ignore_errors=True)
+    for state in ("read", "loaded"):
+        shutil.rmtree(rules_dir(hook_input, state), ignore_errors=True)
 
 
 def turn_changes(baseline_state: dict, globs: dict[str, list[re.Pattern]], own: set[str]) -> list[tuple[str, str | None, str]]:
@@ -392,12 +415,11 @@ def review(hook_input: dict) -> bool:
                  for finding in findings]
     failed = [f"{relative_path} × {rule}" for (rule, relative_path, _, _), findings in zip(pairs, results) if findings is None]
     failure_note = f"Rule review: {len(failed)} of {len(pairs)} reviewers gave no answer, so nobody checked: {', '.join(failed)}." if failed else ""
-    if questions:
-        reason = QUESTIONS_HEADER.format(model=agent["model"]) + "\n\n" + "\n".join(questions) + (f"\n\n{failure_note}" if failure_note else "")
-        # context and not a block: of several blocks in one turn only the last counts, and the team component may drop it
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": reason}}))
-    elif failure_note:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": failure_note}}))
+    header = QUESTIONS_HEADER.format(model=agent["model"]) if questions else ""
+    # the note comes first: Claude Code cuts a context of more than 10,000 characters down to its first 2 KB and the place of the rest
+    context = "\n\n".join(filter(None, [failure_note, header, "\n".join(questions)]))
+    if context:  # context and not a block: of several blocks in one turn only the last counts, and the team component may drop it
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": context}}))
     return bool(questions or failed)
 
 
@@ -408,7 +430,8 @@ def main() -> None:
         hook_input = json.load(sys.stdin)
     except ValueError:
         return
-    {"baseline": baseline, "review": end_turn, "track-read": track_read, "require-rules": require_rules, "reset-rules": reset_rules}[sys.argv[1]](hook_input)
+    {"baseline": baseline, "review": end_turn, "track-load": track_load, "track-read": track_read, "end-answer": end_answer,
+     "require-rules": require_rules, "reset-rules": reset_rules}[sys.argv[1]](hook_input)
 
 
 main()
