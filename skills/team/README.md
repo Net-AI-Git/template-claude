@@ -20,6 +20,8 @@ Do not copy `_memory/` or the plans folder. They belong to the project they were
 ## Tasks and GitHub
 While you work with Team Lead, its chat brings the tasks and the GitHub Issues of the project in line, in the background and at most every 10 minutes. What changed reaches Team Lead with your next message. **The first sync opens an Issue for every open task in the plans folder.** The README of `memory` says how a sync works.
 
+Teams on several computers can share the Issues of one repository. Give each team a name once, on its own computer: `bash .claude/skills/team/bin/team name linux`. Team Lead then puts the label `team: linux` on a task before the work on it starts, and leaves a task with the label of another team alone. When two teams take a task in the same seconds, the first label stays.
+
 ## The roles
 Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, QA, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
 
@@ -44,7 +46,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, and `claude plugin test <this folder>` checks it |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `harness-review.txt`: the last harness review. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
+| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, and `team language <language>` changes the language of the chats.
 
