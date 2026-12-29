@@ -24,6 +24,7 @@ CARD_CHARS = 1500
 START_TEXT_CHARS = 8000
 INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000
 NOT_SYNCED = "GitHub: nothing was synced"
+ORDER_NOT_SAVED = "The new order was not saved on GitHub, and the next sync takes the one that stands there. Run next again"
 SYNC_LOCK_SECONDS = 600  # a sync that broke off must not stop the next ones for good
 
 
@@ -55,14 +56,15 @@ def outermost_repository(start: Path) -> "Path | None":
 
 
 def find_root(start: Path) -> Path:
+    """The nearest folder with a memory, from the outermost repository upwards: a project folder can hold repositories without being one.
+    A repository with its own copy of this component is a project of its own, also before it has a memory."""
     start = start.resolve()
-    repository = outermost_repository(start)
-    if repository:
-        return repository
-    for folder in [start, *start.parents]:
-        if (folder / FOLDER / "format.json").is_file():
-            return folder
-    return start
+    start = outermost_repository(start) or start
+    if (start / ".git").exists() and (start / ".claude" / "skills" / "memory").is_dir():
+        return start
+    if start.name == ".claude":  # the harness of a project, never a project
+        start = start.parent
+    return next((folder for folder in [start, *start.parents] if (folder / FOLDER / "format.json").is_file()), start)
 
 
 def is_allowed(root: Path) -> bool:
@@ -341,12 +343,12 @@ def synced_line(agreed: dict) -> str:
     return " ".join(agreed.get(part) or "-" for part in ("title", "text", "state"))
 
 
-def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> list:
+def sync_with_github(root: Path, names: list = (), is_settled: bool = False, first: list = ()) -> list:
     """Brings these tasks in line with their Issues, or without names all of them, and takes in new Issues. Returns what happened, a line for each.
-    The places in the order are written for all tasks every time, because one change moves the others."""
+    The order is read for all tasks every time, and written only when there are tasks to put `first`."""
     issues, lock = github(), root / FOLDER / "local" / "sync.lock"
     if not take_lock(lock):
-        return ["GitHub: another sync is running. The documents are saved, and the next sync takes them"]
+        return ["GitHub: another sync is running. The documents are saved, and the next sync takes them", *only_here(root, first)]
     try:
         repository = issues.repository_of(root, read_format(root / FOLDER).get("tasks_repository", ""))
         found = issues.fetch_all(root, repository)
@@ -359,9 +361,9 @@ def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> 
             if number_in(repository, task) not in shared and (not names or task["path"].name in names):
                 lines += sync_task(root, repository, task["path"], found, is_settled)
                 lines += [] if names else merged_and_open(root, task)
-        return lines + show_order(root, repository, found, shared)
+        return lines + settle_order(root, repository, found, shared, first)
     except issues.GitHubError as error:
-        return [f"{NOT_SYNCED}: {error}. The documents are saved"]
+        return [f"{NOT_SYNCED}: {error}. The documents are saved", *only_here(root, first)]
     finally:
         lock.unlink(missing_ok=True)
 
@@ -480,20 +482,52 @@ def write_back(path: Path, compared: dict, taken: dict, agreed: dict) -> list:
     return late
 
 
-def show_order(root: Path, repository: dict, found: dict, shared: dict) -> list:
-    """Each Issue shows the place that the chats see. Returns only what failed."""
+def settle_order(root: Path, repository: dict, found: dict, shared: dict, first: list) -> list:
+    """The labels on GitHub are the order, on every computer. A sync only reads them, because another computer may be in the middle of writing:
+    they are written only when a user puts tasks first. While no Issue has a place, the documents keep theirs."""
+    issues, lines, waiting = github(), [], queue(tasks(root))
+    if any(issues.place_in(issue["labels"]) for issue in found.values()):
+        for task in waiting:
+            number = number_in(repository, task)
+            place = str(issues.place_in(found[number]["labels"]) or "") if number in found else ""  # an Issue that this sync opened has no place yet
+            if number and number not in shared and place != task.get("order", ""):
+                change_document(task["path"], order=place)
+        lines += ["Taken from GitHub: the order of the tasks"] if [task["path"] for task in queue(tasks(root))] != [task["path"] for task in waiting] else []
+    if first:
+        put_first(root, first)
+        lines += write_order(root, repository, found, shared)
+    same = {}
+    for task in filter(has_place, queue(tasks(root))):
+        same.setdefault(int(task["order"]), []).append(task["path"].name)
+    return lines + [f"To settle: {' and '.join(names)} have the same place, {place}. Put the one that comes first there, with: next" for place, names in same.items() if len(names) > 1]
+
+
+def put_first(root: Path, first: list) -> None:
+    waiting = [task["path"] for task in queue(tasks(root))]
+    for place, path in enumerate([*(path for path in first if path in waiting), *(path for path in waiting if path not in first)], 1):
+        change_document(path, order=str(place))
+
+
+def write_order(root: Path, repository: dict, found: dict, shared: dict) -> list:
+    """From the last place to the first: when it breaks off, two tasks share a place, which every sync says, and none jumped ahead unseen."""
     issues, everything, lines = github(), tasks(root), []
-    places = {task["path"]: place for place, task in enumerate(queue(everything), 1)}
-    for task in everything:
+    places = {task["path"]: int(task["order"]) for task in queue(everything) if has_place(task)}
+    for task in sorted(everything, key=lambda task: -places.get(task["path"], 0)):
         number = number_in(repository, task)
         if not number or number in shared:
             continue
-        labels = found[number]["labels"] if number in found else []  # an Issue that this sync opened has no place yet
         try:
-            issues.show_place(root, repository, number, labels, places.get(task["path"], 0))
+            issues.show_place(root, repository, number, found[number]["labels"] if number in found else [], places.get(task["path"], 0))
         except issues.GitHubError as error:
             lines.append(f"GitHub: {one_line(task['title'])}: its place in the order was not written: {error}")
-    return lines
+    return lines + ([ORDER_NOT_SAVED] if lines else [])
+
+
+def only_here(root: Path, first: list) -> list:
+    if not first:
+        return []
+    put_first(root, first)
+    return [ORDER_NOT_SAVED]
 
 
 def merged_and_open(root: Path, task: dict) -> list:
@@ -736,16 +770,14 @@ def command_state(root: Path, options: "argparse.Namespace") -> None:
 
 def command_next(root: Path, options: "argparse.Namespace") -> None:
     require_memory(root)
-    waiting = queue(tasks(root))
+    waiting = [task["path"] for task in queue(tasks(root))]
     chosen = list(dict.fromkeys(find_task(root, name)["path"] for name in options.task))
     for path in chosen:
-        if path not in [task["path"] for task in waiting]:
+        if path not in waiting:
             raise MemError(f"{path.name} is not open. Set its state first, with: state")
-    placed = [task["path"] for task in waiting if has_place(task) and task["path"] not in chosen]
-    for place, path in enumerate([*chosen, *placed], 1):
-        change_document(path, order=str(place))
+    synced = sync_with_github(root, first=chosen)  # all tasks, because the other computer may have opened or closed some
     lines, upcoming = queue_lines(tasks(root))
-    print("\n".join([*lines, *upcoming, *sync_with_github(root, [path.name for path in chosen])]))
+    print("\n".join([*lines, *upcoming, *synced]))
 
 
 def command_sync(root: Path, options: "argparse.Namespace") -> None:

@@ -42,17 +42,18 @@ Every task has a folder in `plans/` with its document, `plans/<name>/<name>.md`,
 - Another document of the task, such as `design.md`, goes into the same folder and is no task. A document is a task only while it has the name of its folder, so rename both or neither.
 - After an update from a version before 0.4.0, run `bash .claude/skills/memory/bin/mem folders` once, when no chat writes in a task. It moves each document from `plans/<name>.md` into its folder. Old records still name the old path.
 - When the tasks are in another repository, or the project folder is no git repository, name it once on each computer: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. The name is kept in `_memory/format.json`, which is not in git.
-- When Issues move to another repository, their documents get the new address and number at the next sync. Create the labels of the states there **before** the move: GitHub drops a label that the new repository does not have, and an Issue without one comes in as `idea`. A finished task keeps its closed Issue in the old repository.
-- `new task`, `state` and `next` bring their own task in line. `bash .claude/skills/memory/bin/mem sync` does it for all tasks, takes in Issues that you opened, and names tasks whose pull request (`pr:` in the document) was merged and that are still open.
+- When Issues move to another repository, their documents get the new address and number at the next sync. Create the labels of the states and of the places (`order: 1` up to the last one in use) there **before** the move: GitHub drops a label that the new repository does not have. An Issue without a state comes in as `idea`, and one without a place goes to the end. A finished task keeps its closed Issue in the old repository.
+- `new task` and `state` bring their own task in line. `next` and `bash .claude/skills/memory/bin/mem sync` do it for all tasks, take in Issues that you opened, and name tasks whose pull request (`pr:` in the document) was merged and that are still open.
 - What changed on one side goes to the other. What changed on both is written on neither, and is reported at every sync until it is settled.
-- The label `order: 2` shows the place of an open task in the order, the same one that the chats see. It is only shown: the order changes with `next`, and a place that someone changes on GitHub is written again by the next sync.
+- The label `order: 2` is the place of an open task, on every computer that works with the same Issues. Only `next` writes it, for all open tasks. Every sync takes the places from GitHub, also one that someone changed there by hand. Only the order of the numbers counts: gaps stay until the next `next`, and an Issue without a place comes after those that have one.
+- Without GitHub, `next` changes the order only in the documents, and says that the next sync takes back the one on GitHub. Two tasks with the same place are named at every sync until `next` settles them.
 - It needs the `gh` program, logged in with an account that may write to the repository. Without it, or without a network, the tasks stay in `plans/` and one line says so.
 - A name such as `@someone` in a task notifies nobody: in the Issue, an invisible character stands after the `@`.
 - **A task is as public as the repository.** Owner, branch and comments are not copied.
 
 ## Known limits
 - A git worktree of a project that does not track `.claude/` has no copy of this component. Records written there with the full command still reach the main folder.
-- A nested project with its own `.claude/` needs its own copy of this component to connect its built-in memory. The records of both go to the outer project.
-- A folder without git that lies inside a folder with a `_memory/` counts as part of that outer project. Worktrees of a bare repository get a memory folder each.
+- A nested project with its own `.claude/` needs its own copy of this component to connect its built-in memory. When the outer project is a git repository, the records of both go there. Otherwise the next line holds.
+- A folder or a repository that lies inside a folder with a `_memory/` counts as part of that outer project, unless the repository has a `_memory/` or its own copy of this component in `.claude/skills/memory`. `.claude` never gets one. Worktrees of a bare repository get a memory folder each.
 - That an old note was not copied, because the new folder has other content under the same name, is said once. The old note stays in the old folder.
 - Nothing can write a careful record right before an automatic compaction. That is why records are written at once.
