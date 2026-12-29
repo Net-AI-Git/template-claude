@@ -23,7 +23,7 @@ While you work with Team Lead, its chat brings the tasks and the GitHub Issues o
 Teams on several computers can share the Issues of one repository. Give each team a name once, on its own computer: `bash .claude/skills/team/bin/team name linux`. Team Lead then puts the label `team: linux` on a task before the work on it starts, and leaves a task with the label of another team alone. When two teams take a task in the same seconds, the first label stays.
 
 ## The roles
-Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, QA, Security, Customer, Memory and Docs, Task Manager. Another member of a role gets a number, such as `AI Engineer 2`.
+Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, Simplifier, QA, Security, Customer, Memory and Docs, Task Manager. Another member of a role gets a number, such as `AI Engineer 2`.
 
 Task Manager is the chat where you enter tasks, update them, set their order and ask where they stand. It starts no work: approve a task in the chat of Team Lead.
 
