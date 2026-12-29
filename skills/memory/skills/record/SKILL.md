@@ -35,8 +35,8 @@ EOF
 - `list <kind>` shows the titles, `list <kind> --all` also the replaced and closed ones.
 - A task is a document in a folder of its own, `plans/<name>/<name>.md`, and an Issue on GitHub with the same title, text and state. `new task` opens both. Every other document of the task, such as `design.md`, goes into the same folder. A record from before may still say `plans/<name>.md`.
 - `--follows <task>` on a task or bug that continues another one. Writing `#7` in the text does the same.
-- `state <task> <state>` moves a task: idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped. `next <task> ...` puts tasks first in the queue. The label `order: 2` on an Issue only shows the place, and changing it on GitHub changes nothing.
-- `sync` brings documents and Issues in line, in both directions. "To settle" means that both sides changed the same part: merge it into the document, then `sync <task> --settled`.
+- `state <task> <state>` moves a task: idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped. `next <task> ...` puts tasks first in the queue. The label `order: 2` on an Issue is the place, and all computers that work with the same Issues share it. When the answer says that the order was not saved on GitHub, run `next` again later.
+- `sync` brings documents and Issues in line, in both directions. "To settle" for a title, text or state means that both sides changed it: merge it into the document, then `sync <task> --settled`.
 
 ## Length
 A title that can be understood alone, then two to eight lines. Name files and ids instead of copying their content.

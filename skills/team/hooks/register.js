@@ -1,4 +1,5 @@
 import { endQuestionsWhenDue, startClock } from './clock.js'
+import { addLevelTool, followLevel } from './level.js'
 
 // Only Team Lead asks the user. A Stop hook of the user's own settings may send every chat to the question window,
 // and in the chat of a member that one request is dropped. Every other Stop hook is followed as before.
@@ -7,8 +8,10 @@ const MEMBER = /^# You are (?!Team Lead,).+, at Staff level/m
 
 export const register = on => {
   endQuestionsWhenDue(on)
-  on('session.start', ($, e, next) => {
+  followLevel(on)
+  on('session.start', async ($, e, next) => { // a module may have only one of these
     startClock($)
+    await addLevelTool($)
     return next(e)
   })
   let isMember = false

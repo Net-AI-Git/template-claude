@@ -37,13 +37,13 @@ NIGHT_STARTS, NIGHT_ENDS = 23, 8  # hours of the clock of this computer
 SAVED_QUESTION, SAVED_INSTALL = "Question for the user:", "To install in the morning:"
 NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00: the user is asleep, and no question can be opened. Save each question with the "
          f"memory:record skill as a handoff to {LEAD}, titled `{SAVED_QUESTION} ...`, with its options and your recommendation. A merge into the shared work "
-         f"branch after QA needs no question in these hours. Merge nothing into the main branch, and install nothing: save each install that waits as a "
+         f"branch after QA and Security needs no question in these hours. Merge nothing into the main branch, and install nothing: save each install that waits as a "
          f"handoff to {LEAD}, titled `{SAVED_INSTALL} ...`. Then go on with other approved work. When there is none, end your turn with only this "
          "sentence, in the language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
 MORNING = "Good morning. This waited for the end of the night:"
 MORNING_WORK = ("Bring the user all the questions together. Install what waits to be installed, the way it is done by day. "
                 "Close each handoff when its question is answered or its install is done.")
-ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
+ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{lead} manages and does not carry out the work, so this change goes to a worker. {lead} writes files only under {places}."
@@ -100,6 +100,12 @@ def member_of(root: Path, session: str) -> dict:
 
 def member_name(root: Path, session: str) -> str:
     return member_of(root, session).get("name", "")
+
+
+def level_of(root: Path, session: str) -> str:
+    """The level of thinking in the row of the member's role, for a chat that did not set one itself."""
+    row = re.search(rf"^\| {re.escape(member_of(root, session).get('role', ''))} \| (\w+) \|", (PLUGIN / "levels.md").read_text(encoding="utf-8"), flags=re.MULTILINE)
+    return row[1] if row else ""
 
 
 def split_name(name: str) -> tuple:
@@ -198,7 +204,7 @@ def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
     texts = [f"{role_line(name)}, in this project's team ({VERSION})", language_text(root)]
-    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)) for part in parts]
+    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)).replace("{levels}", (PLUGIN / "levels.md").as_posix()) for part in parts]
     if team_name(root):
         texts.append(f"The name of this team is {team_name(root)}.")
     if role == LEAD:
@@ -589,6 +595,9 @@ def main() -> int:
         return 0
     if sys.argv[1:] == ["roster"]:
         print(roster(mem.find_root(Path.cwd())))
+        return 0
+    if sys.argv[1:2] == ["level"] and len(sys.argv) == 3:  # asked by hooks/level.js at the start of a turn
+        print(level_of(mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())), sys.argv[2]))
         return 0
     command = {"open": command_open, "language": command_language, "reviewed": command_reviewed, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
     if command:

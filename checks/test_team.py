@@ -19,7 +19,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -130,6 +130,33 @@ class TeamTest(unittest.TestCase):
             self.assertIn("You can run agents inside your own chat and search the internet", text)
             self.assertLess(len(text), 9000, role)
         self.assertNotIn("Not in the team yet", self.hook("SessionStart", "chat-0", source="resume")["additionalContext"])
+
+    def test_security_checks_the_last_commit_of_every_pull_request(self):
+        lead, security = (self.join(role, f"chat-{role}")["additionalContext"] for role in ("Team Lead", "Security"))
+        self.assertIn("every pull request at the same time also to Security", lead)
+        self.assertIn("the answer of Security for the last commit", lead)
+        self.assertIn("When the team has no Security yet, open it with the team:recruit skill before the merge", lead)
+        self.assertRegex(lead, r"does not stop the feature by itself. Decide what is done, and record it as a decision")
+        for role in ROLES:  # a task becomes an Issue, which can be public
+            text = self.join(role, f"chat-{role}")["additionalContext"]
+            self.assertEqual(text.count("stay in messages with Team Lead until the fix is installed"), 1, role)
+        for part in ("vulnerabilities, passwords or keys that are exposed, and permissions that are wider", '"Nothing found" is a full answer'):
+            self.assertIn(part, security)
+        skill = (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8")
+        for part in ("at the same time Security, for every pull request", "No merge before Security answered for the last commit"):
+            self.assertIn(part, skill)
+
+    def test_every_member_works_in_small_steps_and_looks_for_problems(self):
+        parts = ("one pull request, and no part of it could be merged and used without the rest", "becomes several tasks before the work starts", "Do only the minimum",
+                 "push it to its branch and add a line about it to the task document", "Look for problems actively in what you build or check", "a task of its own at the end of the queue",
+                 "Three kinds are fixed at once, also outside the task: damage that cannot be undone, such as lost data, a broken condition of the task, and what blocks the work")
+        for number, role in enumerate(ROLES):
+            text = self.join(role, f"chat-{number}")["additionalContext"]
+            self.assertEqual([part for part in parts if part not in text], [], role)
+            self.assertNotIn("Do not look for work", text)
+        self.assertIn("After each one: commit, push, and add its line to the document. Only then write the next", (TEAM / "roles/ai-engineer.md").read_text(encoding="utf-8"))
+        for path in TEAM.rglob("*.md"):  # a fourth reason to stop the work would contradict the three
+            self.assertNotIn("really harms", path.read_text(encoding="utf-8"), path.name)
 
     def test_an_ordinary_chat_is_left_alone(self):
         self.join("QA", "chat-1")
@@ -475,6 +502,13 @@ class TeamTest(unittest.TestCase):
         self.assertIn(b"team name <name>", self.command("take", ISSUE).stderr)
         self.command("name", "linux")
         self.assertIn(b"full address", self.command("take", "7").stderr)
+
+    def test_simplifier_checks_every_pull_request_before_qa_and_changes_nothing(self):
+        text = self.join("Simplifier", "chat")["additionalContext"]
+        for part in ("before QA, and again when fixes were added after a check", "**Not yours:** changing the pull request", "Report each part that nothing needs", '"Nothing to take out" is a full answer'):
+            self.assertIn(part, text)
+        self.assertIn("Every pull request goes to Simplifier first, and again when fixes were added", self.join("Team Lead", "lead")["additionalContext"])
+        self.assertIn("**Before the check:** Simplifier, for every pull request", (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8"))
 
     def test_team_lead_takes_a_task_before_the_brief_whatever_its_state(self):
         text = self.join("Team Lead", "lead")["additionalContext"]  # in the role: a chat that goes on with a task often does not load the skill
