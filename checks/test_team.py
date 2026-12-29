@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import unittest
 from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +20,37 @@ sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
 ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
+ISSUE = "https://github.com/owner/project/issues/7"
+
+
+class SharedIssue:
+    """One Issue on GitHub, as the teams of two computers see it. `at_first_look` lets both look before one of them writes."""
+
+    def __init__(self, *labels, state="open", teams=1):
+        self.state, self.labels, self.known, self.history, self.lock = state, list(labels), set(labels), [], threading.Lock()
+        self.looked, self.at_first_look = set(), threading.Barrier(teams)
+
+    def gh(self, root, *arguments):
+        if arguments[0] == "api":
+            if arguments[-3].endswith("/events"):
+                return "\n".join(label for event, label in self.history if event == "labeled")
+            with self.lock:
+                seen, is_first = "\n".join([self.state, *self.labels]), root not in self.looked
+                self.looked.add(root)
+            if is_first:
+                self.at_first_look.wait(10)
+            return seen
+        with self.lock:
+            if arguments[0] == "label":
+                self.known.add(arguments[2])
+            elif "--add-label" in arguments:
+                assert arguments[-1] in self.known, "gh finds no such label"
+                self.labels.append(arguments[-1])
+                self.history.append(("labeled", arguments[-1]))
+            else:
+                self.labels.remove(arguments[-1])
+                self.history.append(("unlabeled", arguments[-1]))
+        return ""
 
 
 class TeamTest(unittest.TestCase):
@@ -420,6 +452,56 @@ class TeamTest(unittest.TestCase):
             self.assertEqual(self.due(), {})
             (self.team / "morning.txt").unlink()
 
+    # tasks that several teams share
+
+    def team_on_its_computer(self, name, issue):
+        root = self.base / f"computer of {name}"
+        root.mkdir(exist_ok=True)
+        module = self.component(gh=issue.gh)
+        with mock.patch.dict(vars(module), {"print": lambda *words, **options: None}):
+            self.assertEqual(module.command_name(root, [name]), 0)
+        return lambda command: vars(module)[f"command_{command}"](root, [ISSUE])
+
+    def test_the_name_of_the_team_is_set_once_and_every_chat_finds_it(self):
+        self.assertEqual(self.command("name", "Linux").returncode, 0)
+        self.assertEqual((self.team / "name.txt").read_text(), "linux\n")
+        self.assertIn("The name of this team is linux", self.join("Team Lead", "lead")["additionalContext"])
+        self.assertIn("The name of this team is linux", self.join("QA", "qa")["additionalContext"])
+        for words in ([], ["a, b"]):
+            self.assertEqual(self.command("name", *words).returncode, 1)
+
+    def test_a_task_is_taken_only_by_a_team_with_a_name_and_by_its_full_address(self):
+        self.assertIn(b"team name <name>", self.command("take", ISSUE).stderr)
+        self.command("name", "linux")
+        self.assertIn(b"full address", self.command("take", "7").stderr)
+
+    def test_team_lead_takes_a_task_before_the_brief_whatever_its_state(self):
+        text = self.join("Team Lead", "lead")["additionalContext"]  # in the role: a chat that goes on with a task often does not load the skill
+        for part in ("Write no brief for a task with an Issue before `take", 'said "Taken", whatever the state of the task', "set it to in progress in the same turn"):
+            self.assertIn(part, text)
+
+    def test_two_teams_take_the_same_task_one_after_the_other(self):
+        issue = SharedIssue("in progress")
+        linux, windows = (self.team_on_its_computer(name, issue) for name in ("linux", "windows"))
+        self.assertEqual((linux("take"), windows("take"), issue.labels), (0, 1, ["in progress", "team: linux"]))
+        self.assertEqual((linux("take"), issue.labels), (0, ["in progress", "team: linux"]))  # after a hold
+        self.assertEqual((windows("give_back"), issue.labels), (0, ["in progress", "team: linux"]))
+        self.assertEqual((linux("give_back"), windows("take"), issue.labels), (0, 0, ["in progress", "team: windows"]))
+
+    def test_two_teams_take_the_same_task_at_the_same_time(self):
+        for _ in range(20):
+            issue = SharedIssue(teams=2)
+            takes = [self.team_on_its_computer(name, issue) for name in ("linux", "windows")]
+            with ThreadPoolExecutor(2) as pool:
+                results = list(pool.map(lambda take: take("take"), takes))
+            self.assertEqual((sorted(results), len(issue.history)), ([0, 1], 3))  # both put theirs on, and one went away
+            self.assertEqual(issue.labels, [issue.history[0][1]])
+
+    def test_a_closed_task_and_one_marked_without_a_history_are_not_taken(self):
+        for issue in (SharedIssue(state="closed"), SharedIssue("team: windows")):
+            before = list(issue.labels)
+            self.assertEqual((self.team_on_its_computer("linux", issue)("take"), issue.labels), (1, before))
+
     # opening chats
 
     def command(self, *words):
@@ -524,6 +606,12 @@ class TeamTest(unittest.TestCase):
     def test_a_chat_that_could_not_be_created_is_not_a_member(self):
         self.assertEqual(self.open("QA", "Customer", fails=["QA"]), 1)
         self.assertEqual(([path.name for path in self.team.glob("*.md")], self.shown), (["customer.md"], ["id-Customer"]))
+
+    def test_the_lead_opens_another_member_without_asking(self):
+        recruit = (TEAM / "skills" / "recruit" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertRegex(recruit, r"Another member of a role that exists: [^\n]*without asking the user")
+        self.assertRegex(self.join("Team Lead", "lead")["additionalContext"], r"every member of a role is busy[^\n]*without asking the user")
+        self.assertNotRegex(recruit, r"(?i)ask the user first")
 
     def test_open_refuses_names_that_are_not_members(self):
         for name in ("Team Lead", "Team Lead 2", "Wizard", "QA (another project)"):
