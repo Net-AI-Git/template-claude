@@ -23,7 +23,7 @@ While you work with Team Lead, its chat brings the tasks and the GitHub Issues o
 ## The roles
 Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, QA, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
 
-Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. A week after its last review, Team Lead sends it a new one the next time that chat is opened.
+Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. Three days after its last review, Team Lead sends it a new one the next time that chat is opened.
 
 ## What is enforced, and what is only asked
 | Enforced by a hook | Written in the role |

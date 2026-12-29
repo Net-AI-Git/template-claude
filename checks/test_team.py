@@ -10,6 +10,7 @@ import sys
 import unittest
 from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from test_memory import PYTHON, MemoryTest, main
@@ -238,6 +239,9 @@ class TeamTest(unittest.TestCase):
         for line in ("2020-01-01 Claude Code 2.1.300", "2020-99-99", ""):
             (self.team / "harness-review.txt").write_text(line)
             self.assertTrue(is_due(), line)
+        for days, due in ((2, False), (3, True)):
+            (self.team / "harness-review.txt").write_text(f"{datetime.now(timezone.utc).date() - timedelta(days=days)} Claude Code 2.1.300")
+            self.assertEqual(is_due(), due, f"{days} days after the last one")
 
     # opening chats
 

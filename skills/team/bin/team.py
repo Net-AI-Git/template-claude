@@ -31,7 +31,7 @@ except Exception as error:  # also a damaged copy, such as a syntax error
 
 LEAD = "Team Lead"
 HARNESS = "Harness Engineer"
-REVIEW_DAYS = 7
+REVIEW_DAYS = 3
 SYNC_MINUTES = 10
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
