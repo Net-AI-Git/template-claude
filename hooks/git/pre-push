@@ -11,7 +11,7 @@ while read -r _ new to old; do
   fi
 done
 if [ "$forced" ]; then echo "Push refused: it overwrites commits of $forced on the server, and a push by force is forbidden here. Bring those commits into your branch and push again." >&2
-elif [ "$why" ]; then echo "Push refused: $why. Push your own branch and open a pull request. If the user wants exactly this, run it again with --no-verify, which asks them." >&2
+elif [ "$why" ]; then echo "Push refused: $why. Push your own branch and open a pull request. Only if the user asked for exactly this, run it again with --no-verify." >&2
 else exit 0
 fi
 exit 1
