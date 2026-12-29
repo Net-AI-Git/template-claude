@@ -1,6 +1,6 @@
 # team
 
-A team of permanent chats for one project. Each chat has one role, and Team Lead manages the others and is the only one who asks the user. Needs the `memory` component next to it, and what that one needs: Python 3.9 or newer, and bash. Its README also says how to stop approval prompts, and how to remove it. The way of working assumes a GitHub repository with pull requests.
+A team of permanent chats for one project. Each chat has one role, and Team Lead manages the others. Only Team Lead and Task Manager ask the user. Needs the `memory` component next to it, and what that one needs: Python 3.9 or newer, and bash. Its README also says how to stop approval prompts, and how to remove it. The way of working assumes a GitHub repository with pull requests.
 
 ## Use it in another project
 1. Copy this whole folder and the `memory` folder to `.claude/skills/` in the other project.
@@ -32,9 +32,9 @@ Harness Engineer keeps up with Claude Code: it reads the official documentation,
 ## What is enforced, and what is only asked
 | Enforced by a hook | Written in the role |
 |---|---|
-| A member cannot open a question window. Only Team Lead can | Results and questions go to Team Lead |
-| A Stop hook that sends every chat to the question window is not followed in the chat of a member. Not on an account of an organization, see the known limits | An approval that the user gave Team Lead counts for every member, with the id of its record |
-| Team Lead cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
+| Only Team Lead and Task Manager can open a question window | Results and questions go to Team Lead |
+| A Stop hook that sends every chat to the question window is not followed in the chat of any other member. Not on an account of an organization, see the known limits | An approval that the user gave Team Lead counts for every member, with the id of its record |
+| Team Lead and Task Manager cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
 | A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level in every brief, and a member moves one level by itself |
