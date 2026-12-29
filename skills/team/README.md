@@ -57,4 +57,4 @@ Delete this folder, and `_memory/team/`. Memory goes on without it. The chats st
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
 - Not following that Stop hook needs Claude Code 2.1.287 or newer, and an organization that manages Claude Code can turn it off. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
 - Keep all chats in the same permission mode. Otherwise messages may wait for approval.
-- Work costs, not open chats. About three or four members at work at the same time is enough.
+- Work costs, not open chats. As many tasks run at the same time as there are members for them.

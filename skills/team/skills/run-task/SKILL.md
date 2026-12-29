@@ -23,7 +23,7 @@ Skip every step the task does not need, and say which. A small, clear change tha
 4. **Build:** AI Engineer, on a branch in a separate worktree. For the code of a service it is `.claude/worktrees/<name>`, with no slash in the name: anywhere else the rules of the project do not load. A change to the harness (instructions, rules, skills, agents, hooks, settings) goes to Harness Engineer, who is also asked before one is planned. Two engineers work at once only on different files.
 5. **Check:** QA against the conditions. Customer after it, when there is a real recipient.
 6. **Merge and tag:** see below.
-7. **Install and record:** AgentOps installs. Memory and Docs makes sure that the records are complete.
+7. **Install and close:** directly after each merge, see below. Memory and Docs makes sure that the records are complete.
 
 Project Manager joins in long work, and keeps the list of versions in all work.
 
@@ -32,11 +32,13 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 - Merge into the shared work branch, then delete the merged branch and its worktree. A rejected branch stays, with the reason.
 - All members use one GitHub account, and nobody can formally approve their own pull request. Write the approval as a comment. Then send the user the link and ask, before each merge: do they go over it, or may you merge.
 - Tag after a merge that QA passed and whose result really ran. No check, no tag.
+- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done, and you tell the user in one or two lines what they can see now. Never collect installs.
 - Going back: a pull request that reverts the change, or a new branch from the last tag that worked. History is never deleted.
 
 ## When a finding stops the work
 - Only when it breaks a written condition, or really harms whoever receives the result, and can be reproduced.
 - Everything else is an edge case, and goes on a list in the task document: what breaks, and when. Bring the list to the user after the minimum works. Only what they choose is added.
+- A fault found on the way becomes a task of its own in the queue. It is fixed at once only when it breaks a condition of the task in work, or stops the work.
 - One check and one re-check. After that you decide, and record the reason. The user is asked only when you are truly torn or the harm is hard to undo.
 
 ## The task document
