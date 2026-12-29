@@ -416,6 +416,12 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(self.open("QA", "Customer", fails=["QA"]), 1)
         self.assertEqual(([path.name for path in self.team.glob("*.md")], self.shown), (["customer.md"], ["id-Customer"]))
 
+    def test_the_lead_opens_another_member_without_asking(self):
+        recruit = (TEAM / "skills" / "recruit" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertRegex(recruit, r"Another member of a role that exists: [^\n]*without asking the user")
+        self.assertRegex(self.join("Team Lead", "lead")["additionalContext"], r"every member of a role is busy[^\n]*without asking the user")
+        self.assertNotRegex(recruit, r"(?i)ask the user first")
+
     def test_open_refuses_names_that_are_not_members(self):
         for name in ("Team Lead", "Team Lead 2", "Wizard", "QA (another project)"):
             result = self.command("open", name)
