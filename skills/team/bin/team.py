@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -28,11 +29,14 @@ except Exception as error:  # also a damaged copy, such as a syntax error
     print(json.dumps({"systemMessage": f"team: the memory component is missing or damaged, so no role was loaded. It belongs in {MEMORY_PLUGIN.as_posix()}. "
                                        f"{type(error).__name__}: {error}"}))
     sys.exit(0)
+sys.path.insert(0, str(PLUGIN / "bin"))  # python -I leaves it out
+from room import look  # noqa: E402
 
 LEAD = "Team Lead"
 HARNESS = "Harness Engineer"
 REVIEW_DAYS = 3
 SYNC_MINUTES = 10
+ROOM_PAUSE = 30  # seconds between two looks of `room --wait`
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
@@ -297,6 +301,31 @@ def not_ready(root: Path, name: str, session: str) -> str:
     return f"its chat has no {' and no '.join(what)}. It gets that with its next message, before it does any work" if what else ""
 
 
+class Room:
+    """Looks before each member, one look at a time, so that each sees what the members before it already take. The first look without room ends it."""
+
+    def __init__(self) -> None:
+        self.lock, self.full = threading.Lock(), ""
+
+    def is_left(self) -> bool:
+        with self.lock:
+            if not self.full:
+                count, line = look()
+                self.full = "" if count else line
+            return not self.full
+
+
+def command_room(root: Path, words: list) -> int:
+    if words not in ([], ["--wait"]):
+        raise mem.MemError("room takes no name. With --wait it ends as soon as there is room")
+    while True:
+        count, line = look()
+        if count or not words:
+            print(line)
+            return 0 if count else 1
+        time.sleep(ROOM_PAUSE)
+
+
 def command_open(root: Path, asked: list) -> int:
     known = [member["name"] for member in members(root)]
     asked = [name.strip().removesuffix(chat_name(root, "")) for name in asked]
@@ -314,10 +343,13 @@ def command_open(root: Path, asked: list) -> int:
     for name in unreadable:  # a new chat would push out the one that has the role and its history
         print(f"{name}: not opened, because {member_file(root, name).as_posix()} cannot be read. Try again. If it is damaged, delete it to get a new chat")
     names = [name for name in names if name not in unreadable]
-    failed = len(unreadable)
+    failed, room, left = len(unreadable), Room(), []
     with ThreadPoolExecutor(3) as pool:
-        created = pool.map(lambda name: create_chat(claude, root, name), [name for name in names if name not in known])
+        created = pool.map(lambda name: create_chat(claude, root, name) if room.is_left() else (name, "", ""), [name for name in names if name not in known])
         for name, session, problem in created:
+            if not session:
+                left.append(name)
+                continue
             if problem:
                 failed += 1
                 print(f"{name}: not created: {problem}", flush=True)
@@ -328,15 +360,17 @@ def command_open(root: Path, asked: list) -> int:
             print(f"{name}: {not_ready(root, name, session) or 'created'}", flush=True)
     joined = {member["name"]: member for member in members(root)}
     waiting = [name for name in names if name in joined]
-    while waiting and show_chat(joined[waiting[0]]):
+    while waiting and room.is_left() and show_chat(joined[waiting[0]]):
         name = waiting.pop(0)
         problem = not_ready(root, name, joined[name]["chat"])
         failed += bool(problem)
         print(f"{name}: {problem or 'up'}", flush=True)
-    if waiting:
+    if room.full:
+        print(f"{room.full} So nothing more was opened. Still to open: {', '.join([*waiting, *left])}")
+    elif waiting:
         print(f"{waiting[0]}: the tab gave no sign that its chat started, so the rest was not opened. Either it was up already, or another window is in front, "
               f"or VS Code waits for the user to allow the link. Still to open: {', '.join(waiting)}")
-    return 1 if failed or waiting else 0
+    return 1 if failed or waiting or left else 0
 
 
 def command_language(root: Path, words: list) -> int:
@@ -551,7 +585,7 @@ def main() -> int:
     if sys.argv[1:] == ["roster"]:
         print(roster(mem.find_root(Path.cwd())))
         return 0
-    command = {"open": command_open, "language": command_language, "reviewed": command_reviewed, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
+    command = {"open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
     if command:
         try:
             root = mem.find_root(Path.cwd())
@@ -561,7 +595,7 @@ def main() -> int:
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team language <language> | team reviewed <version> | team open [member ...] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
+    print('usage: team roster | team language <language> | team reviewed <version> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
     return 1
 
 
