@@ -23,7 +23,7 @@ While you work with Team Lead, its chat brings the tasks and the GitHub Issues o
 Teams on several computers can share the Issues of one repository. Give each team a name once, on its own computer: `bash .claude/skills/team/bin/team name linux`. Team Lead then puts the label `team: linux` on a task before the work on it starts, and leaves a task with the label of another team alone. When two teams take a task in the same seconds, the first label stays.
 
 ## The roles
-Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, GT, Product Manager, Project Manager, QA, Security, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
+Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, GT, Product Manager, Project Manager, Simplifier, QA, Security, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
 
 Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. Three days after its last review, Team Lead sends it a new one the next time that chat is opened.
 
@@ -35,6 +35,7 @@ Harness Engineer keeps up with Claude Code: it reads the official documentation,
 | Team Lead cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
+| A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level in every brief, and a member moves one level by itself |
 
 The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text.
 
@@ -44,11 +45,12 @@ The component never changes permissions. Without a rule in the project's setting
 | `roles/` | One text for each role, and one for everybody |
 | `agents/` | `team:qa` and `team:customer`, which start every check from nothing |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
-| `hooks/` | What runs when. `register.js` is the part about the question window, and `claude plugin test <this folder>` checks it |
+| `hooks/` | What runs when. `register.js` is the part about the question window, `level.js` the one about the level of thinking, and `claude plugin test <this folder>` checks both |
+| `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
 | `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
-`bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, and `team language <language>` changes the language of the chats.
+`bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, and `team language <language>` changes the language of the chats.
 
 ## Remove it
 Delete this folder, and `_memory/team/`. Memory goes on without it. The chats stay, as ordinary chats.
@@ -58,7 +60,11 @@ Delete this folder, and `_memory/team/`. Memory goes on without it. The chats st
 - After a window reload a member sleeps until its tab is shown. Ask Team Lead to wake the team, or click the tab.
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
 - Not following that Stop hook needs Claude Code 2.1.287 or newer, and it does not work on an account of an organization: there Claude Code passes over this part of a component that a user installed. A member is then sent to the question window, is refused there, and loses a turn. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
+- The levels of thinking need Claude Code 2.1.299 or newer, and they do not work on an account of an organization, for the same reason. A chat then keeps the level that Claude Code gave it.
+- In every chat with a role, also the one of Team Lead, the level of thinking that you pick by hand, such as with `/effort`, has no effect. Tell the chat which level you want.
+- A new level starts with a new turn. A member that changes it ends its turn, and the next one starts by itself.
 - Claude Code cancels a hook of this component after 20 seconds, which happens on a loaded computer. A member that lost its role that way, and also the hook of its next message, can still answer in words without it. Its tool calls are refused until it has read the role, except a call whose own hook is cancelled as well.
 - A chat that you open yourself with `Team role: <name>` is no member when the hook of that message was cancelled. Write the line again.
 - Keep all chats in the same permission mode. Otherwise messages may wait for approval.
-- Work costs, not open chats. As many tasks run at the same time as there are members for them.
+- Work costs, not open chats. As many tasks run at the same time as the computer can carry: 6 GB of memory and 25% of the processor always stay free, and without that no new work starts and no member is opened. Work in progress goes on. The two numbers stand at the top of `bin/room.py`. On a computer that rarely has 6 GB free, the team rarely starts anything.
+- While a task waits for room, a command in the background of Team Lead's chat looks every half minute. A window reload ends it, and nothing looks again until the next message to Team Lead. The computer is read on Linux and Windows. Anywhere else nothing limits the team.

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -123,7 +124,7 @@ class TaskTest(unittest.TestCase):
 
     def test_a_task_gets_an_issue_that_holds_its_text_and_nothing_else(self):
         path, issue = self.synced()
-        self.assertEqual((issue["title"], issue["body"], issue["labels"], issue["state"]), ("a", "First text.", ["approved", "order: 1"], "open"))
+        self.assertEqual((issue["title"], issue["body"], issue["labels"], issue["state"]), ("a", "First text.", ["approved"], "open"))
         self.assertIn(f"\nissue: {URL}/issues/1\n", path.read_text(encoding="utf-8"))
         before, self.github.calls = path.read_text(encoding="utf-8"), []
         self.assertEqual((self.sync(), path.read_text(encoding="utf-8"), len(self.github.calls)), ("", before, 2))
@@ -132,11 +133,11 @@ class TaskTest(unittest.TestCase):
         path, issue = self.synced()
         path.write_text(path.read_text(encoding="utf-8").replace("state: approved", "state: In-progress").replace("# a", "# b").replace("First", "Second"), encoding="utf-8")
         self.assertIn("Sent to GitHub: b: title, text, state", self.sync())
-        self.assertEqual((issue["title"], issue["body"], issue["labels"]), ("b", "Second text.", ["order: 1", "in progress"]))
+        self.assertEqual((issue["title"], issue["body"], issue["labels"]), ("b", "Second text.", ["in progress"]))
         for state, reason in (("done", "completed"), ("dropped", "not_planned"), ("approved", None)):
             self.mem.change_document(path, state=state)
             self.sync("a.md")
-            self.assertEqual((issue["state_reason"], issue["labels"]), (reason, [] if reason else ["approved", "order: 1"]))
+            self.assertEqual((issue["state_reason"], issue["labels"]), (reason, [] if reason else ["approved"]))
         self.assertEqual(self.sync(), "")
 
     def test_a_name_in_a_task_notifies_nobody_and_both_sides_stay_equal(self):
@@ -164,7 +165,7 @@ class TaskTest(unittest.TestCase):
         self.assertIn("Taken from GitHub: a: title, text, state, approved -> on hold", self.sync())
         text = path.read_text(encoding="utf-8")
         self.assertTrue(text.startswith("---\nstate: on hold\nowner: QA\n") and text.endswith("---\nA note.\n# b\nFirst text.\n\nAdded at the end, see #7\n"), text)
-        self.assertEqual(issue["labels"], ["on hold", "help wanted", "order: 1"])
+        self.assertEqual(issue["labels"], ["on hold", "help wanted"])
         for change, state in (({"state": "closed", "state_reason": "completed"}, "done"), ({"state": "open"}, "idea"), ({"state": "closed", "state_reason": "duplicate"}, "dropped")):
             issue.update(change)
             self.sync()
@@ -409,36 +410,156 @@ class TaskTest(unittest.TestCase):
         """The labels with a place, by the title of the Issue."""
         return {issue["title"]: " ".join(label for label in issue["labels"] if label.startswith("order: ")) for issue in self.github.issues.values()}
 
-    def test_every_issue_shows_the_place_that_the_chats_see(self):
+    def test_only_next_writes_places_and_every_open_issue_gets_one(self):
         for name, state in (("a", "approved"), ("b", "approved"), ("c", "in progress"), ("d", "idea")):
             self.write(name, state)
         self.sync()
-        self.assertEqual(self.places(), {"a": "order: 2", "b": "order: 3", "c": "order: 1", "d": ""})
+        self.assertEqual(self.places(), {"a": "", "b": "", "c": "", "d": ""})
         self.run_command("next", "b")
-        self.assertEqual(self.places(), {"a": "order: 3", "b": "order: 1", "c": "order: 2", "d": ""})
+        after = {"a": "order: 3", "b": "order: 1", "c": "order: 2", "d": ""}
+        self.assertEqual(self.places(), after)
         self.run_command("state", "b", "done")
-        self.assertEqual(self.places(), {"a": "order: 2", "b": "", "c": "order: 1", "d": ""})
-        next(issue for issue in self.github.issues.values() if issue["title"] == "c").update(state="closed", state_reason="completed")
-        self.sync()
-        self.assertEqual(self.places(), {"a": "order: 1", "b": "", "c": "", "d": ""})
+        self.write("e")
+        self.github.calls = []
+        self.assertIn("Issue opened: e", self.sync())
+        self.assertEqual((self.places(), [call[1] for call in self.github.calls if call[0] == "issue"]), ({**after, "e": ""}, ["create"]))
+        self.run_command("next", "a")
+        self.assertEqual(self.places(), {"a": "order: 1", "b": "", "c": "order: 2", "d": "", "e": "order: 3"})
         self.github.calls = []
         self.assertEqual((self.sync(), len(self.github.calls)), ("", 2))
 
-    def test_a_place_that_someone_changes_on_github_is_written_again_and_changes_nothing(self):
-        path, issue = self.synced(header="order: 1\n")
-        before = path.read_text(encoding="utf-8")
-        for labels in (["approved", "Order: 7", "help wanted", "order: by phone"], ["approved", "help wanted", "order: by phone"]):
-            issue["labels"] = labels
-            self.assertEqual((self.sync(), path.read_text(encoding="utf-8")), ("", before))
-            self.assertEqual(issue["labels"], ["approved", "help wanted", "order: by phone", "order: 1"])
+    def test_a_label_that_was_changed_by_hand_counts(self):
+        for name in "ab":
+            self.write(name)
+        self.sync()
+        self.run_command("next", "a")
+        labels, order = self.github.issues["1"]["labels"], lambda: [task["title"] for task in self.mem.queue(self.mem.tasks(self.root))]
+        labels[:] = ["approved", "Order: 7", "help wanted", "order: by phone"]
+        self.assertEqual((self.sync(), order()), ("Taken from GitHub: the order of the tasks", ["b", "a"]))
+        labels[1] = "order: 2"
+        same = "To settle: a.md and b.md have the same place, 2. Put the one that comes first there, with: next"
+        self.assertEqual((self.sync(), self.sync()), (f"Taken from GitHub: the order of the tasks\n{same}", same))
+        self.run_command("next", "b")
+        self.assertEqual((self.sync(), order(), self.places()), ("", ["b", "a"], {"a": "order: 2 order: by phone", "b": "order: 1"}))
+        labels.remove("order: 2")
+        self.assertEqual((self.sync(), order(), self.places()), ("", ["b", "a"], {"a": "order: by phone", "b": "order: 1"}))
 
-    def test_a_place_that_was_not_written_is_reported_and_written_by_the_next_sync(self):
-        self.synced()
-        self.write("b", "in progress")
-        self.github.broken = ("issue", "edit")
-        self.assertIn("GitHub: a: its place in the order was not written: no network", self.sync())
+    def test_an_order_that_did_not_reach_github_is_reported(self):
+        for name in "ab":
+            self.write(name)
+        self.sync()
+        self.run_command("next", "a")
+        lock = self.root / "_memory" / "local" / "sync.lock"
+        for start, end in ((lambda: setattr(self.github, "broken", ("issue", "edit")), lambda: setattr(self.github, "broken", ())),
+                           (lambda: setattr(self.github, "origin", ""), lambda: setattr(self.github, "origin", URL)), (lock.touch, lock.unlink)):
+            start()
+            with mock.patch.object(self.mem, "print", create=True) as printed:
+                self.run_command("next", "b")
+            end()
+            self.assertTrue(printed.call_args[0][0].startswith("1. approved: b") and printed.call_args[0][0].endswith(self.mem.ORDER_NOT_SAVED), printed.call_args)
+            self.assertEqual((self.sync(), self.places()), ("Taken from GitHub: the order of the tasks", {"a": "order: 1", "b": "order: 2"}))
+
+    # two computers with one order
+
+    def on(self, computer, *arguments):
+        """A sync there, or a command. Both computers have their own documents, and the Issues in common."""
+        root, self.root = self.root, self.root / computer
+        try:
+            self.mem.create_folder(self.root / "_memory")
+            if not arguments:
+                return self.sync()
+            with mock.patch.object(self.mem, "print", create=True) as printed:
+                self.run_command(*arguments)
+            return printed.call_args[0][0]
+        finally:
+            self.root = root
+
+    def order(self, computer):
+        return " ".join(task["title"] for task in self.mem.queue(self.mem.tasks(self.root / computer)))
+
+    def two_computers(self):
+        """The Issues c, a, b, d in this order on both, with a gap in the numbers. d has no place yet."""
+        for name in "abc":
+            self.github.add(name, labels=["approved", f"order: {'bca'.index(name) + 2}"])
+        self.github.issues["3"]["labels"][1] = "order: 1"
+        self.github.add("d", labels=["in progress"])
+        self.github.labels = {"approved", "in progress", *(f"order: {place}" for place in range(1, 9))}
+        return self.places()
+
+    def settled(self):
+        self.two_computers()
+        for computer in ("one", "two"):
+            self.on(computer)
+        self.on("one", "next", "c")
+        self.on("two")
+        self.assertEqual((self.order("one"), self.order("two")), ("c b a d", "c b a d"))
+
+    def test_a_computer_without_documents_takes_the_order_and_changes_no_label(self):
+        before = self.two_computers()
+        self.github.calls = []
+        for computer in ("one", "two", "one", "two"):
+            self.on(computer)
+            self.assertEqual((self.order(computer), self.places()), ("c b a d", before))
+        self.assertEqual([call for call in self.github.calls if call[0] != "api"], [])
+
+    def test_a_new_order_on_one_computer_reaches_the_other(self):
+        self.settled()
+        self.on("one", "next", "a", "d")
+        after = self.places()
+        self.assertEqual(after, {"a": "order: 1", "d": "order: 2", "c": "order: 3", "b": "order: 4"})
+        self.assertEqual((self.on("two"), self.order("two"), self.places()), ("Taken from GitHub: the order of the tasks", "a d c b", after))
+        self.on("two", "state", "a", "done")
+        self.assertEqual((self.on("one"), self.order("one"), self.places()), ("Taken from GitHub: a: state, approved -> done", "d c b", after))
+        self.assertEqual((self.on("two"), self.on("one")), ("", ""))
+
+    def test_the_first_next_after_the_update_counts(self):
+        """Versions before 0.4.1 wrote the labels and left no place in the documents."""
+        for place, name in enumerate("abc", 1):
+            self.write(name, header=f"issue: {self.github.add(name, 'First text.', labels=['approved', f'order: {place}'])['url']}\n")
+        self.run_command("next", "c")
+        self.assertEqual((self.places(), self.sync()), ({"c": "order: 1", "a": "order: 2", "b": "order: 3"}, ""))
+
+    def test_a_computer_that_does_not_know_a_new_issue_keeps_its_place(self):
+        self.settled()
+        self.github.add("z", labels=["approved"])
+        self.on("one")
+        self.on("one", "next", "z")
+        after = self.places()
+        self.on("two", "state", "a", "in progress")
+        self.assertEqual(self.places(), after)
+        self.on("one", "next", "b", "z")
+        self.on("two", "next", "a")
+        self.assertEqual((self.on("one"), self.order("one"), self.order("two")), ("Taken from GitHub: the order of the tasks", "a b z c d", "a b z c d"))
+
+    def test_a_sync_while_the_other_computer_writes_its_order_undoes_nothing(self):
+        for written in range(1, 6):
+            with self.subTest(written=written):
+                self.tearDown()
+                self.setUp()
+                for place, name in enumerate("abcdef", 1):
+                    self.github.add(name, labels=["approved", f"order: {place}"])
+                for computer in ("one", "two", "one", "two"):
+                    self.on(computer)
+                sync = lambda: self.on("two")
+                for _ in range(written - 1):
+                    sync = lambda after=sync: self.github.during.update(edit=after)
+                self.github.during["edit"] = sync
+                self.on("one", "next", "e")
+                self.assertEqual(self.github.during, {})
+                for computer in ("two", "one", "two"):
+                    self.on(computer)
+                self.assertEqual((self.order("one"), self.order("two")), ("e a b c d f", "e a b c d f"))
+                self.assertEqual(self.places(), {name: f"order: {place}" for place, name in enumerate("eabcdf", 1)})
+
+    def test_an_order_that_breaks_off_is_said_on_both_computers(self):
+        self.settled()
+        self.github.during["edit"] = lambda: setattr(self.github, "broken", ("issue", "edit"))
+        self.assertIn(self.mem.ORDER_NOT_SAVED, self.on("one", "next", "b"))
         self.github.broken = ()
-        self.assertEqual((self.sync(), self.places()), ("", {"a": "order: 2", "b": "order: 1"}))
+        for computer in ("two", "one"):
+            self.assertIn("To settle: b.md and c.md have the same place, 2", self.on(computer))
+        self.on("one", "next", "b")
+        self.assertEqual((self.on("two"), self.on("one"), self.order("two"), self.order("one")), ("", "", "b c a d", "b c a d"))
 
     def test_a_follow_up_shows_what_it_continues(self):
         self.synced(name="first")

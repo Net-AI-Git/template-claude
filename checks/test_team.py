@@ -1,5 +1,6 @@
 """Runs the team component as a chat would, in throwaway projects. Run: python checks/test_team.py [check names]
 CHECK_PYTHON names another interpreter to run the component with."""
+import ctypes
 import importlib.util
 import json
 import os
@@ -19,7 +20,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "QA", "Security", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -454,12 +455,12 @@ class TeamTest(unittest.TestCase):
         self.command("name", "linux")
         self.assertIn(b"full address", self.command("take", "7").stderr)
 
-    def test_gt_alone_owns_the_ground_truth(self):
-        texts = {role: self.join(role, role)["additionalContext"] for role in ("GT", "Team Lead", "AI Engineer")}
-        for part in ("you alone create and update the test data", "**Not yours:** checking a result against the data, which stays with QA", "Each item names its source", "without an approval of the user, also at night"):
-            self.assertIn(part, texts["GT"])
-        self.assertIn("goes to GT before the build. So does each merge that changed the code of a service, after it", texts["Team Lead"])
-        self.assertIn("the ground truth that the result is measured against, which GT creates", texts["AI Engineer"])
+    def test_simplifier_checks_every_pull_request_before_qa_and_changes_nothing(self):
+        text = self.join("Simplifier", "chat")["additionalContext"]
+        for part in ("before QA, and again when fixes were added after a check", "**Not yours:** changing the pull request", "Report each part that nothing needs", '"Nothing to take out" is a full answer'):
+            self.assertIn(part, text)
+        self.assertIn("Every pull request goes to Simplifier first, and again when fixes were added", self.join("Team Lead", "lead")["additionalContext"])
+        self.assertIn("**Before the check:** Simplifier, for every pull request", (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8"))
 
     def test_team_lead_takes_a_task_before_the_brief_whatever_its_state(self):
         text = self.join("Team Lead", "lead")["additionalContext"]  # in the role: a chat that goes on with a task often does not load the skill
@@ -498,11 +499,11 @@ class TeamTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("team_under_check", TEAM / "bin" / "team.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        vars(module).update({"print": lambda *words, **options: self.printed.append(" ".join(words)), "transcript_of": self.transcript, **replaced})
+        vars(module).update({"print": lambda *words, **options: self.printed.append(" ".join(words)), "transcript_of": self.transcript, "look": lambda: (9, "Room."), **replaced})
         self.printed = []
         return module
 
-    def open(self, *names, fails=(), asleep=(), cancelled=()):
+    def open(self, *names, fails=(), asleep=(), cancelled=(), **replaced):
         self.created, self.shown = [], []
         self.command("language", "English")
 
@@ -515,7 +516,7 @@ class TeamTest(unittest.TestCase):
             text = f"# You are {name}, at Staff level\n\nWrite everything in this chat in English"
             self.arrives(f"id-{name}", None if name in cancelled else {"additionalContext": text})
             return name, f"id-{name}", "no login" if name in fails else ""
-        return self.component(create_chat=create, show_chat=show).command_open(self.project, list(names))
+        return self.component(create_chat=create, show_chat=show, **replaced).command_open(self.project, list(names))
 
     def test_a_tab_counts_as_up_only_when_its_chat_has_started(self):
         self.join("QA", "chat-1")
@@ -599,6 +600,65 @@ class TeamTest(unittest.TestCase):
         self.assertRegex(self.join("Team Lead", "lead")["additionalContext"], r"every member of a role is busy[^\n]*without asking the user")
         self.assertNotRegex(recruit, r"(?i)ask the user first")
 
+    # what the computer can carry
+
+    def room(self, **replaced):
+        spec = importlib.util.spec_from_file_location("room_under_check", TEAM / "bin" / "room.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        vars(module).update({"os": mock.Mock(cpu_count=lambda: 16), **replaced})
+        return module
+
+    def test_there_is_room_only_while_memory_and_processor_stay_free(self):
+        for free, count, said in (((18.8, 90), 32, "Room for about 32 more members at work. Free now: 18.8 GB of memory and 90% of the processor"), ((18.8, 28.2), 2, "Room for about 2"),
+                                  ((6.5, 90), 1, "Room for about 1"), ((6.3, 90), 0, "short of memory. Free now: 6.3 GB"), ((18.8, 26), 0, "short of processor. "),
+                                  ((3, 5), 0, "short of memory and processor. "), ((), 1, "cannot be measured")):
+            with self.subTest(free):
+                found, line = self.room(free_now=lambda: free).look()
+                self.assertEqual((found, said in line), (count, True), line)
+
+    def test_the_state_of_this_computer_is_read(self):
+        result = self.command("room")
+        self.assertRegex(result.stdout.decode(), r"^(R|No r)oom for .*Free now: \d+\.\d GB of memory and \d+% of the processor\.")
+        self.assertEqual((result.returncode, result.stderr), (0 if result.stdout.startswith(b"Room") else 1, b""))
+
+    def test_the_answers_of_windows_are_read(self):
+        """With numbers handed in, as Windows writes them, so that it runs on every system."""
+        clock = iter([(100, 300, 100), (400, 700, 200)])  # idle, kernel with idle, user
+
+        def memory(status):
+            self.assertEqual(status._obj[0], 64)  # its own size, without which Windows refuses
+            status._obj[1], status._obj[2] = 16 * 1024 ** 3, 9 * 1024 ** 3
+            return 1
+
+        def times(*places):
+            for place, value in zip(places, next(clock)):
+                place._obj.value = value
+            return 1
+        windows = mock.Mock(wraps=ctypes, windll=mock.Mock(kernel32=mock.Mock(GlobalMemoryStatusEx=memory, GetSystemTimes=times)), c_ulonglong=ctypes.c_ulonglong)
+        self.assertEqual(self.room(ctypes=windows, sys=mock.Mock(platform="win32"), SAMPLE_SECONDS=0).free_now(), (9, 60))
+
+    def test_open_looks_before_each_member_and_opens_none_without_room(self):
+        full = (0, "No room, short of memory.")
+        self.assertEqual((self.open("QA", "Customer", look=lambda: full), self.created, self.shown), (1, [], []))
+        self.assertEqual(self.printed, ["No room, short of memory. So nothing more was opened. Still to open: QA, Customer"])
+        looks = iter([(5, ""), (4, ""), (3, ""), full])
+        self.assertEqual((self.open("QA", "Customer", look=lambda: next(looks)), sorted(self.created), self.shown), (1, ["Customer", "QA"], ["id-QA"]))
+        self.assertEqual(self.printed[-1], "No room, short of memory. So nothing more was opened. Still to open: Customer")
+        self.assertEqual((self.open("Customer", look=lambda: full), self.created, self.shown), (1, [], []))  # a member that only sleeps
+
+    def test_waiting_for_room_ends_when_there_is_some(self):
+        looks = iter([(0, "No room."), (0, "No room."), (2, "Room for about 2.")])
+        team = self.component(look=lambda: next(looks), ROOM_PAUSE=0)
+        self.assertEqual((team.command_room(self.project, ["--wait"]), self.printed, list(looks)), (0, ["Room for about 2."], []))
+        self.assertEqual(self.component(look=lambda: (0, "No room.")).command_room(self.project, []), 1)
+
+    def test_the_lead_gives_out_work_until_no_task_or_no_room_is_left(self):
+        text = self.join("Team Lead", "lead")["additionalContext"]
+        for part in ("Two tasks that change the same files do not run at the same time", "`room` of the team component", "the task stays approved, and you do not ask the user", "`room --wait` in the background"):
+            self.assertIn(part, text)
+        self.assertNotIn("as there are members", text)  # the computer is the limit, and not the number of members
+
     def test_open_refuses_names_that_are_not_members(self):
         for name in ("Team Lead", "Team Lead 2", "Wizard", "QA (another project)"):
             result = self.command("open", name)
@@ -626,6 +686,13 @@ class TeamTest(unittest.TestCase):
             self.assertEqual((self.use("Write", "lead", path), self.use("Edit", "lead", path), self.use("Write", "engineer", path)), ("deny", "deny", ""), path)
         for path in (self.project / "_memory" / "auto" / "note.md", self.project / "plans" / "task.md", "plans/task.md"):
             self.assertEqual(self.use("Write", "lead", path), "", path)
+
+    def test_gt_alone_owns_the_ground_truth(self):
+        texts = {role: self.join(role, role)["additionalContext"] for role in ("GT", "Team Lead", "AI Engineer")}
+        for part in ("you alone create and update the test data", "**Not yours:** checking a result against the data, which stays with QA", "Each item names its source", "without an approval of the user, also at night"):
+            self.assertIn(part, texts["GT"])
+        self.assertIn("goes to GT before the build. So does each merge that changed the code of a service, after it", texts["Team Lead"])
+        self.assertIn("the ground truth that the result is measured against, which GT creates", texts["AI Engineer"])
 
     def test_a_member_is_told_which_approval_counts(self):
         text = self.join("QA", "qa")["additionalContext"]
