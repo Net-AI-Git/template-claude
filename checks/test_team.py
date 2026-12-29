@@ -19,7 +19,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", "Task Manager"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "GT", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", "Task Manager"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -121,6 +121,13 @@ class TeamTest(unittest.TestCase):
         for part in ("The user gives the order to Task Manager", "It counts also when another order was recommended", "An approval to build counts only in your chat"):
             self.assertIn(part, skill)
         self.assertEqual([self.use("Write", "Task Manager", self.project / path) for path in ("app.py", "plans/a/a.md")], ["deny", ""])
+
+    def test_gt_alone_owns_the_ground_truth(self):
+        texts = {role: self.join(role, role)["additionalContext"] for role in ("GT", "Team Lead", "AI Engineer")}
+        for part in ("you alone create and update the test data", "**Not yours:** checking a result against the data, which stays with QA", "Each item names its source", "without an approval of the user, also at night"):
+            self.assertIn(part, texts["GT"])
+        self.assertIn("goes to GT before the build, and so does each merge that changed the code of a service, after it", texts["Team Lead"])
+        self.assertIn("the ground truth that the result is measured against, which GT creates", texts["AI Engineer"])
 
     def test_every_member_works_in_small_steps_and_looks_for_problems(self):
         parts = ("one pull request, and no part of it could be merged and used without the rest", "becomes several tasks before the work starts", "Do only the minimum",

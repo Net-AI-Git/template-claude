@@ -21,7 +21,7 @@ Skip every step the task does not need, and say which. A small, clear change tha
    **Gate:** bring it to the user in a few lines: what is needed, what will not be done, when it is done, and what is only assumed. No work before they approve. A later change to the page goes back to them, and so does new scope that a check brings up.
 2. **Facts**, only when one is missing: AI Researcher.
 3. **Structure**, only when the change touches it: Software Architect.
-4. **Build:** AI Engineer, on a branch in a separate worktree. For the code of a service it is `.claude/worktrees/<name>`, with no slash in the name: anywhere else the rules of the project do not load. A change to the harness (instructions, rules, skills, agents, hooks, settings) goes to Harness Engineer, who is also asked before one is planned. Two engineers work at once only on different files.
+4. **Build:** when the task needs ground truth, GT creates it first, and not the member that builds. A new set needs no approval of the user. Then AI Engineer, on a branch in a separate worktree. For the code of a service it is `.claude/worktrees/<name>`, with no slash in the name: anywhere else the rules of the project do not load. A change to the harness (instructions, rules, skills, agents, hooks, settings) goes to Harness Engineer, who is also asked before one is planned. Two engineers work at once only on different files.
 5. **Check:** first Simplifier, for every pull request, and again when fixes were added after a check. You decide what is taken out, and the engineer does it. Then QA against the conditions, and at the same time Security, for every pull request. Customer after them, when there is a real recipient.
 6. **Merge and tag:** see below.
 7. **Install and close:** directly after each merge, see below. Memory and Docs makes sure that the records are complete.
@@ -34,7 +34,7 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 - All members use one GitHub account, and nobody can formally approve their own pull request. Write the approval as a comment. Then send the user the link and ask, before each merge: do they go over it, or may you merge.
 - No merge before Security answered for the last commit of the pull request. After a new commit, send it again.
 - Tag after a merge that QA passed and whose result really ran. No check, no tag.
-- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done when no condition is left open, and you tell the user in one or two lines what they can see now. Never collect installs.
+- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done when no condition is left open, and you tell the user in one or two lines what they can see now. Never collect installs. When the merge changed the code of a service, send it to GT, which brings the test data up to date.
 - Going back: a pull request that reverts the change, or a new branch from the last tag that worked. History is never deleted.
 
 ## When a finding stops the work
