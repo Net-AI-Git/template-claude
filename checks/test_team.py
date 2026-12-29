@@ -28,7 +28,7 @@ class TeamTest(unittest.TestCase):
         self.team = self.project / "_memory" / "team"
 
     def hook(self, name, chat, component=TEAM, command="hook", **event):
-        event = {"hook_event_name": name, "session_id": chat, "cwd": str(self.project), **event}
+        event = {"hook_event_name": name, "session_id": chat, "cwd": str(self.project), "transcript_path": str(self.transcript(chat)), **event}
         result = subprocess.run([PYTHON, str(component / "bin" / "team.py"), command], input=json.dumps(event).encode("utf-8"), capture_output=True,
                                 cwd=self.project, env={**self.env, "CLAUDE_PROJECT_DIR": str(self.project)})
         self.assertEqual((result.returncode, result.stderr), (0, b""))
@@ -37,6 +37,23 @@ class TeamTest(unittest.TestCase):
 
     def join(self, role, chat):
         return self.hook("UserPromptSubmit", chat, prompt=f"Team role: {role}\nSay who you are.")
+
+    def transcript(self, chat):
+        return self.home / ".claude" / "projects" / "a-project" / f"{chat}.jsonl"
+
+    def write(self, chat, *rows):
+        """Adds rows to the transcript of a chat, in the form that Claude Code 2.1.358 writes them."""
+        self.transcript(chat).parent.mkdir(parents=True, exist_ok=True)
+        with self.transcript(chat).open("a", encoding="utf-8") as file:
+            file.writelines(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows)
+
+    def arrives(self, chat, output, event="UserPromptSubmit"):
+        """What a hook gave reaches the chat. For a hook that was cancelled, Claude Code writes only that."""
+        self.write(chat, {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": [output["additionalContext"]], "hookEvent": event}}
+                   if output else {"type": "attachment", "attachment": {"type": "hook_cancelled", "hookEvent": event}})
+
+    def compact(self, chat, summary="The work so far."):
+        self.write(chat, {"type": "system", "subtype": "compact_boundary"}, {"type": "user", "message": {"role": "user", "content": summary}, "isCompactSummary": True})
 
     def use(self, tool, chat, path=None):
         return self.hook("PreToolUse", chat, tool_name=tool, tool_input={"file_path": str(path)} if path else {}).get("permissionDecision", "")
@@ -187,6 +204,69 @@ class TeamTest(unittest.TestCase):
         self.assertIn("## Your role: AgentOps", compacted["additionalContext"])
         self.assertEqual((compacted.get("sessionTitle"), opened["sessionTitle"]), (None, f"AgentOps ({self.project.name})"))
 
+    def test_a_member_whose_hooks_were_cancelled_has_its_role_before_it_works(self):
+        self.command("language", "English")
+        role, language = "# You are QA, at Staff level", "Write everything in this chat in English"
+        joined = self.join("QA", "qa")
+
+        def starts():
+            self.transcript("qa").unlink(missing_ok=True)
+            self.arrives("qa", None, "SessionStart")
+
+        def starts_and_loses_the_first_message_too():
+            starts()
+            self.arrives("qa", None)
+
+        def is_compacted():
+            self.transcript("qa").unlink()
+            self.arrives("qa", joined)
+            self.assertEqual(self.use("Bash", "qa"), "")
+            self.compact("qa", summary=f"I was told: {role}, in this project's team. {language}: replies.")
+            self.arrives("qa", None, "SessionStart")
+        for loses in (starts, starts_and_loses_the_first_message_too, is_compacted):
+            with self.subTest(loses.__name__):
+                loses()
+                message = self.hook("UserPromptSubmit", "qa", prompt="Check this.")["additionalContext"]
+                self.assertEqual((role in message, language in message), (True, True))
+                refused = self.hook("PreToolUse", "qa", tool_name="Bash", tool_input={})
+                self.assertEqual((refused["permissionDecision"], role in refused["additionalContext"], language in refused["additionalContext"]), ("deny", True, True))
+                self.assertIn("role text and language", refused["permissionDecisionReason"])
+                self.arrives("qa", refused, "PreToolUse")
+                self.assertEqual(self.use("Bash", "qa"), "")
+                self.assertNotIn(role, self.hook("UserPromptSubmit", "qa", prompt="Check this.")["additionalContext"])
+
+    def test_the_user_is_told_in_the_chat_that_was_without_its_role(self):
+        self.join("QA", "qa")
+        self.arrives("qa", None, "SessionStart")
+        event = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "qa", "cwd": str(self.project), "transcript_path": str(self.transcript("qa")), "prompt": "Go on."})
+        result = subprocess.run([PYTHON, str(TEAM / "bin" / "team.py"), "hook"], input=event.encode(), capture_output=True, cwd=self.project, env=self.env)
+        self.assertIn(f"QA ({self.project.name}) had no role text in this chat", json.loads(result.stdout)["systemMessage"])
+
+    def test_only_the_chat_of_a_member_is_stopped_and_only_once(self):
+        self.join("QA", "qa")
+        for chat in ("qa", "ordinary"):
+            self.arrives(chat, None, "SessionStart")
+        self.assertEqual((self.use("Bash", "ordinary"), self.use("Bash", "qa")), ("", "deny"))
+        self.assertEqual(self.hook("PreToolUse", "qa", agent_id="a1", tool_name="Bash", tool_input={}), {})  # an agent has its own context and its own role
+        self.assertEqual(self.use("Bash", "no transcript"), "")
+        reason = self.hook("PreToolUse", "qa", tool_name="Bash", tool_input={})["permissionDecisionReason"]
+        self.write("qa", {"type": "user", "message": {"content": [{"type": "tool_result", "content": reason}]}})  # and the text itself in a form this version does not know
+        self.assertEqual(self.use("Bash", "qa"), "")
+
+    def test_the_lead_is_told_which_member_is_without_its_role(self):
+        self.command("language", "English")
+        for role, chat in (("Team Lead", "lead"), ("QA", "qa"), ("Customer", "customer")):
+            self.arrives(chat, self.join(role, chat))
+        name = f"QA ({self.project.name})"
+        self.assertNotIn(name, self.hook("UserPromptSubmit", "lead", prompt="Go on.")["additionalContext"])
+        self.assertEqual(self.hook("PreToolUse", "lead", tool_name="SendMessage", tool_input={"to": name}), {})
+        self.compact("qa")
+        for told in (self.hook("UserPromptSubmit", "lead", prompt="Go on."), self.hook("PreToolUse", "lead", tool_name="SendMessage", tool_input={"to": name})):
+            self.assertIn(f"{name}: no role text and no language", told["additionalContext"])
+            self.assertNotIn("Customer (", told["additionalContext"])
+            self.assertNotIn("permissionDecision", told)
+        self.assertNotIn(name, self.hook("UserPromptSubmit", "customer", prompt="Go on.")["additionalContext"])
+
     def test_the_lead_sees_who_is_in_the_team(self):
         self.join("QA", "chat-1")
         text = self.join("Team Lead", "chat-2")["additionalContext"]
@@ -235,11 +315,11 @@ class TeamTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("team_under_check", TEAM / "bin" / "team.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        vars(module).update({"print": lambda *words, **options: self.printed.append(" ".join(words)), **replaced})
+        vars(module).update({"print": lambda *words, **options: self.printed.append(" ".join(words)), "transcript_of": self.transcript, **replaced})
         self.printed = []
         return module
 
-    def open(self, *names, fails=(), asleep=()):
+    def open(self, *names, fails=(), asleep=(), cancelled=()):
         self.created, self.shown = [], []
         self.command("language", "English")
 
@@ -249,6 +329,8 @@ class TeamTest(unittest.TestCase):
 
         def create(claude, root, name):
             self.created.append(name)
+            text = f"# You are {name}, at Staff level\n\nWrite everything in this chat in English"
+            self.arrives(f"id-{name}", None if name in cancelled else {"additionalContext": text})
             return name, f"id-{name}", "no login" if name in fails else ""
         return self.component(create_chat=create, show_chat=show).command_open(self.project, list(names))
 
@@ -264,6 +346,17 @@ class TeamTest(unittest.TestCase):
         member = team.member_of(self.project, "chat-1")
         self.assertEqual((team.show_chat(member), team.show_chat(member)), (True, False))
         self.assertEqual(links, ["chat-1"] * 4)
+
+    def test_open_names_the_member_whose_chat_has_no_role(self):
+        self.assertEqual(self.open("QA", "Customer", cancelled=["QA"]), 1)
+        self.assertEqual([line for line in self.printed if line.startswith("Customer")], ["Customer: created", "Customer: up"])
+        about = [line for line in self.printed if line.startswith("QA")]
+        self.assertEqual((len(about), [line for line in about if "no role text and no language" not in line]), (2, []))
+        self.assertNotIn(True, ["created" in line or line.endswith("up") for line in about])
+        self.assertEqual(self.shown, ["id-QA", "id-Customer"])  # its tab is opened all the same, and the rest does not wait for it
+        self.transcript("id-Customer").unlink()
+        self.assertEqual(self.open("Customer"), 1)
+        self.assertIn("no transcript", self.printed[0])
 
     def test_open_stops_at_the_first_tab_that_does_not_start(self):
         self.assertEqual(self.open("QA", "Customer", "AgentOps", asleep=["Customer"]), 1)
@@ -305,8 +398,9 @@ class TeamTest(unittest.TestCase):
         self.assertIn(b"the language of the chats is not set", result.stderr)
 
     def test_open_creates_and_registers_everyone_who_is_missing(self):
+        self.command("language", "English")
         self.join("Team Lead", "lead")
-        self.join("QA", "chat-qa")
+        self.arrives("chat-qa", self.join("QA", "chat-qa"))
         self.assertEqual(self.open(), 0)
         self.assertEqual(sorted(self.created), sorted(set(ROLES) - {"Team Lead", "QA"}))
         self.assertEqual(self.use("AskUserQuestion", "id-AgentOps"), "deny")
@@ -328,6 +422,13 @@ class TeamTest(unittest.TestCase):
         for role in ROLES:
             self.join(role, role)
             self.assertEqual(self.use("AskUserQuestion", role), "" if role == "Team Lead" else "deny", role)
+
+    def test_the_lead_uses_every_other_tool(self):
+        self.join("Team Lead", "lead")
+        self.assertEqual([self.use(tool, "lead") for tool in ("Bash", "Read", "SendMessage", "Agent", "mcp__server__tool")], [""] * 5)
+
+    def test_every_tool_call_of_a_member_is_checked(self):
+        self.assertEqual([group.get("matcher") for group in self.registered()["hooks"]["PreToolUse"]], [None])
 
     def test_the_lead_writes_only_records_and_plans(self):
         self.join("Team Lead", "lead")

@@ -37,6 +37,9 @@ ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "A
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{lead} manages and does not carry out the work, so this change goes to a worker. {lead} writes files only under {places}."
+EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
+NOT_READY = "{chat} started this work without what makes it a member"
+ROLE_GIVEN = "{not_ready}: its {lacks} did not arrive. They come with this answer. Read them, and do this call again if it still fits the role."
 FIRST_MESSAGE = "Team role: {name}\nSay in one line who you are, and wait for work from Team Lead."
 # A new chat must not take these over. CLAUDE_CODE_ENTRYPOINT is passed on: VS Code opens only chats that carry its own mark.
 OF_THIS_CHAT = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
@@ -46,6 +49,9 @@ OTHER_CHAT = "<cross-session-message"
 # VS Code may put these before the user's words. Only names it is known to use: a pasted page can hold any other tag.
 HOST_BLOCKS = re.compile(r"(?:\s*<(browser_instruction|ide_\w+|system-reminder)\b[^>]*>.*?</\1>)*\s*", flags=re.DOTALL)
 ROLE_LINE = re.compile(r"^Team role:[ \t]*(\S.*)", flags=re.IGNORECASE | re.MULTILINE)
+LANGUAGE_RULE = "Write everything in this chat in"
+COMPACTED = b'"subtype":"compact_boundary"'  # both as Claude Code 2.1.358 writes them in a transcript
+GIVEN_BY_A_HOOK = b'"type":"hook_additional_context"'
 START_WAIT = 45  # seconds for a tab to start its chat; a busy computer needs about 25
 
 
@@ -132,7 +138,7 @@ def chat_language(root: Path) -> str:
 
 def language_text(root: Path) -> str:
     language = chat_language(root)
-    return (f"Write everything in this chat in {language}: replies, updates while you work, status lines, questions and their options. "
+    return (f"{LANGUAGE_RULE} {language}: replies, updates while you work, status lines, questions and their options. "
             f"Also when what you answer, read or run is in another language.") if language else ""
 
 
@@ -149,10 +155,14 @@ def join(root: Path, session: str, asked: str) -> str:
     return role_text(root, name) + note
 
 
+def role_line(name: str) -> str:
+    return f"# You are {name}, at Staff level"
+
+
 def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
     parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
-    texts = [f"# You are {name}, at Staff level, in this project's team ({VERSION})", language_text(root)]
+    texts = [f"{role_line(name)}, in this project's team ({VERSION})", language_text(root)]
     texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{project}", root.name).replace("{chat}", chat_name(root, name)) for part in parts]
     if role == LEAD:
         texts += [roster(root), f"Command: {TEAM_COMMAND}"]
@@ -176,6 +186,36 @@ def roster(root: Path) -> str:
     if damaged:
         lines.append(f"These files in {team_folder(root).as_posix()} describe no member and were left out: {', '.join(damaged)}")
     return "\n".join(lines)
+
+
+# --- what really reached a chat ---
+
+def transcript_of(chat: str) -> Path:
+    projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    return next(projects.glob(f"*/{chat}.jsonl"), projects / f"{chat}.jsonl")
+
+
+def lacks(root: Path, name: str, transcript: Path) -> list:
+    """What the member does not have in its context. On a loaded computer Claude Code cancels a hook and goes on without its text,
+    and only the transcript shows it. A summary may quote the text, so only what a hook gave since the last compaction counts."""
+    try:
+        rows = transcript.read_bytes()
+    except OSError:
+        return []
+    rows = rows[rows.rfind(COMPACTED) + 1:]
+    if NOT_READY.format(chat=chat_name(root, name)).encode("utf-8") in rows:  # one refusal is enough, also when a later version writes its rows in another form
+        return []
+    given = b"\n".join(row for row in rows.split(b"\n") if GIVEN_BY_A_HOOK in row)
+    needed = {"role text": role_line(name), "language": chat_language(root) and LANGUAGE_RULE}
+    return [what for what, text in needed.items() if text and text.encode("utf-8") not in given]
+
+
+def members_without_role(root: Path) -> str:
+    """For the lead, before it gives a member work."""
+    found = {chat_name(root, member["name"]): lacks(root, member["name"], transcript_of(member["chat"])) for member in members(root) if split_name(member["name"])[0] != LEAD}
+    lines = [f"- {chat}: no {' and no '.join(what)}" for chat, what in found.items() if what]
+    return "\n".join(["These members lost what the start of a chat gives them. They get it with their next message, before they do any work. Tell the user which ones:",
+                      *lines]) if lines else ""
 
 
 # --- opening chats for members ---
@@ -224,6 +264,14 @@ def show_chat(member: dict) -> bool:
     return False
 
 
+def not_ready(root: Path, name: str, session: str) -> str:
+    transcript = transcript_of(session)
+    if not transcript.exists():
+        return "its chat has no transcript, so nobody can tell whether it has its role"
+    what = lacks(root, name, transcript)
+    return f"its chat has no {' and no '.join(what)}. It gets that with its next message, before it does any work" if what else ""
+
+
 def command_open(root: Path, asked: list) -> int:
     known = [member["name"] for member in members(root)]
     asked = [name.strip().removesuffix(chat_name(root, "")) for name in asked]
@@ -252,11 +300,14 @@ def command_open(root: Path, asked: list) -> int:
                     member_file(root, name).unlink()
                 continue
             save_member(root, name, session)  # the chat's own hook does this too, but only where the folder is trusted
-            print(f"{name}: created", flush=True)
+            print(f"{name}: {not_ready(root, name, session) or 'created'}", flush=True)
     joined = {member["name"]: member for member in members(root)}
     waiting = [name for name in names if name in joined]
     while waiting and show_chat(joined[waiting[0]]):
-        print(f"{waiting.pop(0)}: up", flush=True)
+        name = waiting.pop(0)
+        problem = not_ready(root, name, joined[name]["chat"])
+        failed += bool(problem)
+        print(f"{name}: {problem or 'up'}", flush=True)
     if waiting:
         print(f"{waiting[0]}: the tab gave no sign that its chat started, so the rest was not opened. Either it was up already, or another window is in front, "
               f"or VS Code waits for the user to allow the link. Still to open: {', '.join(waiting)}")
@@ -283,13 +334,18 @@ def command_reviewed(root: Path, words: list) -> int:
 
 # --- hooks ---
 
-def answer(event_name: str, text: str, title: str = "") -> str:
-    output = {"hookEventName": event_name, "additionalContext": text}
-    return json.dumps({"hookSpecificOutput": {**output, "sessionTitle": title} if title else output})
+def answer(event_name: str, text: str = "", title: str = "", notice: str = "", refusal: str = "") -> str:
+    output = {"additionalContext": text, "sessionTitle": title, "permissionDecision": refusal and "deny", "permissionDecisionReason": refusal}
+    output = {"hookEventName": event_name, **{key: value for key, value in output.items() if value}}
+    return json.dumps({"hookSpecificOutput": output, **({"systemMessage": notice} if notice else {})})
 
 
 def refuse(reason: str) -> str:
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}})
+    return answer("PreToolUse", refusal=reason)
+
+
+def lost_notice(root: Path, name: str, what: list) -> str:
+    return f"team: {chat_name(root, name)} had no {' and no '.join(what)} in this chat. It gets that now." if what else ""
 
 
 def on_session_start(event: dict, root: Path) -> str:
@@ -312,11 +368,13 @@ def on_prompt(event: dict, root: Path) -> str:
     if not asked:
         name = member_name(root, event["session_id"])
         has_old_name = name and event.get("session_title") not in (None, chat_name(root, name))  # open since before the names changed, or renamed by hand
-        reminders = [role_text(root, name) if has_old_name else language_text(root), ANSWER_REMINDER if from_other_chat else ""] if name else []
+        what = lacks(root, name, Path(event.get("transcript_path", ""))) if name else []
+        reminders = [role_text(root, name) if has_old_name or "role text" in what else language_text(root), ANSWER_REMINDER if from_other_chat else "",
+                     members_without_role(root) if split_name(name)[0] == LEAD else ""] if name else []
         text = "\n\n".join(filter(None, reminders))
         if not text and not from_other_chat and ROLE_LINE.search(prompt):
             return json.dumps({"systemMessage": "team: this chat did not join the team. The line with the role must be the first line of a message."})
-        return answer("UserPromptSubmit", text, chat_name(root, name) if has_old_name else "") if text else ""
+        return answer("UserPromptSubmit", text, chat_name(root, name) if has_old_name else "", lost_notice(root, name, what)) if text else ""
     mem.create_folder(root / mem.FOLDER)
     text = join(root, event["session_id"], asked.group(1))
     name = member_name(root, event["session_id"])
@@ -327,10 +385,17 @@ def on_tool(event: dict, root: Path) -> str:
     name = member_name(root, event["session_id"])
     if not name:
         return ""
+    what = [] if event.get("agent_id") else lacks(root, name, Path(event.get("transcript_path", "")))
+    if what:
+        reason = ROLE_GIVEN.format(not_ready=NOT_READY.format(chat=chat_name(root, name)), lacks=" and ".join(what))
+        return answer("PreToolUse", role_text(root, name) if "role text" in what else language_text(root), notice=lost_notice(root, name, what), refusal=reason)
     is_lead = split_name(name)[0] == LEAD
     if event["tool_name"] == "AskUserQuestion":
         return "" if is_lead else refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
-    if not is_lead:
+    if is_lead and event["tool_name"] == "SendMessage":
+        told = members_without_role(root)
+        return answer("PreToolUse", told) if told else ""
+    if not is_lead or event["tool_name"] not in EDIT_TOOLS:
         return ""
     target = Path(event["cwd"], event["tool_input"].get("file_path") or event["tool_input"].get("notebook_path") or "").resolve()
     places = [root / mem.FOLDER, mem.plans_dir(root)]
