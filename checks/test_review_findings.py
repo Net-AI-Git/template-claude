@@ -19,13 +19,13 @@ FINDING = json.dumps([{"line": 1, "section": "Forbidden", "quote": "VALUE = 2", 
 
 def load(reviewer):
     """A copy of the script for one check. The checks run at the same time, so none may change what the others see.
-    `reviewer` stands in for the real one: it gets the command and the standard input, and returns the answer."""
+    `reviewer` stands in for the real one: it gets the command and the standard input, and returns the answer. Bytes are the whole output of the program."""
     spec = importlib.util.spec_from_file_location("review_findings_under_check", SCRIPT)
     hook = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(hook)
     hook.reviewer_prompt = lambda rule, path, content, lines: f"{path}\n{content}"
     hook.subprocess = mock.Mock(TimeoutExpired=subprocess.TimeoutExpired, run=lambda command, input=None, **_: mock.Mock(
-        stdout=json.dumps({"result": reviewer(command, input)})))
+        stdout=answer if isinstance(answer := reviewer(command, input), bytes) else json.dumps({"result": answer})))
     return hook
 
 
@@ -65,6 +65,32 @@ class FindingsTest(unittest.TestCase):
         context = review(reviewer, "svc/a.py", "svc/b.py")["hookSpecificOutput"]["additionalContext"]
         self.assertIn('svc/b.py:1 — 11-services.md §Forbidden — "VALUE = 2" — Is this allowed?', context)
         self.assertIn("1 of 2 reviewers gave no answer, so nobody checked: svc/a.py × 11-services.md.", context)
+
+    def test_an_answer_that_is_no_list_of_findings_is_no_answer(self):
+        answers = ["Line [1] looks fine to me.", "The default [] on line 3 is fine.", "[1, 2]", '["a.py"]', "[[]]", '[{"line": 1}, 2]', '{"line": 1}', "",
+                   b"", b"null", b"3", b'"text"', b"[]", b'["text"]', b'{"result": 3}', b'{"result": null}', b'{"type": "result"}']
+        for answer in answers:
+            context = review(lambda _, prompt: answer if b"svc/a.py" in prompt else FINDING, "svc/a.py", "svc/b.py")["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("nobody checked: svc/a.py × 11-services.md.", context, answer)
+            self.assertIn("svc/b.py:1", context, answer)
+
+    def test_a_list_of_findings_counts_however_the_reviewer_wraps_it(self):
+        for wrap in ("{}", "```json\n{}\n```", "Two lines [1] and [2] were read.\n\n{}", "Findings: {}\nThat is all."):
+            self.assertIn("Is this allowed?", review(lambda *_: wrap.format(FINDING), "svc/a.py")["hookSpecificOutput"]["additionalContext"], wrap)
+        for nothing in ("[]", " [ ]\n", "```json\n[]\n```", "No finding → []", "No finding.\n\n[]\n\nThe file meets the rule."):
+            self.assertEqual(review(lambda *_: nothing, "svc/a.py"), {}, nothing)
+
+    def test_the_findings_arrive_also_when_the_program_prints_every_message(self):
+        """As it does for a user with "verbose": true in the settings."""
+        output = json.dumps([{"type": "system"}, {"type": "assistant", "message": {}}, {"type": "result", "is_error": False, "result": FINDING}]).encode()
+        self.assertIn("Is this allowed?", review(lambda *_: output, "svc/a.py")["hookSpecificOutput"]["additionalContext"])
+
+    def test_what_was_not_checked_stands_before_the_findings(self):
+        """Claude Code gives Claude only the first 2 KB of a context that is longer than 10,000 characters."""
+        long = json.dumps([{"line": line, "section": "Forbidden", "quote": "x" * 100, "question": "y" * 100} for line in range(100)])
+        context = review(lambda _, prompt: "" if b"svc/a.py" in prompt else long, "svc/a.py", "svc/b.py")["hookSpecificOutput"]["additionalContext"]
+        self.assertGreater(len(context), 10000)
+        self.assertIn("nobody checked: svc/a.py × 11-services.md.", context[:1000])
 
     def test_a_long_file_reaches_the_reviewer_whole(self):
         """The system limits the length of a command. A real program is started here with the options and the input of the reviewer."""

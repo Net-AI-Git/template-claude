@@ -36,12 +36,12 @@ def gh(root: Path, *arguments: str, text: str = "") -> str:
     return run(root, "gh", *arguments, text=text)
 
 
-def origin(root: Path) -> dict:
-    """The repository of the project. Only one this account may write to, so that no task is published in a repository of somebody else."""
-    address = run(root, "git", "remote", "get-url", "origin")
-    found = re.search(r"([\w.-]+)(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", address)
+def repository_of(root: Path, address: str = "") -> dict:
+    """The repository at this address, or without one that of the project.
+    Only one this account may write to, so that no task is published in a repository of somebody else."""
+    found = re.search(r"([\w.-]+)(?::\d+)?[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", address or run(root, "git", "remote", "get-url", "origin"))
     if not found:
-        raise GitHubError("origin is not a repository on GitHub")
+        raise GitHubError(f"{address or 'origin'} is not a repository on GitHub")
     host, name = found.groups()
     repository = json.loads(gh(root, "api", "--hostname", host, f"repos/{name}", "--jq", "{name: .full_name, url: .html_url, push: .permissions.push}"))
     if not repository["push"]:
@@ -61,6 +61,19 @@ def fetch_all(root: Path, repository: dict) -> dict:
 
 def fetch(root: Path, repository: dict, number: str) -> dict:
     return read(root, repository, f"issues/{number}")[number]
+
+
+def address_now(root: Path, repository: dict, address: str) -> str:
+    """Where the Issue at this address is today: GitHub answers at the old address with the Issue that moved. One that is gone keeps its address."""
+    found = re.fullmatch(r"https?://([\w.-]+)/([\w.-]+/[\w.-]+)/issues/(\d+)", address)
+    if not found or found[1].lower() != repository["host"].lower():
+        return address
+    try:
+        return next(iter(read(root, {"host": found[1], "name": found[2]}, f"issues/{found[3]}").values()))["url"]
+    except GitHubError as error:
+        if not re.search(r"HTTP 4(04|10)", str(error)):
+            raise  # without an answer nobody knows where it is, and as a new Issue it would get a second document
+        return address
 
 
 def side_of(issue: dict, agreed: str, states: list) -> dict:
