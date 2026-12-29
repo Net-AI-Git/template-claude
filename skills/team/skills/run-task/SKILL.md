@@ -11,7 +11,7 @@ The shortest safe way from a need to a checked result. The task document in the 
 ## Which task comes next
 - The start of every chat shows the order and the next task. Product Manager recommends the order, the user decides, and the command `next` of the memory component writes it.
 - A bug that loses data or blocks the work stops the current task, and you turn to the user at once. Everything else waits in the queue, unless the user says otherwise.
-- A sync in the background brings changes from GitHub into your chat. Close a task that it reports as merged and still open, once it was checked and installed. A part "to settle" goes to the owner of the task.
+- A sync in the background brings changes from GitHub into your chat. Close a task that it reports as merged and still open, once it was checked and installed and no condition is left open. A part "to settle" goes to the owner of the task.
 
 ## Order of work
 Skip every step the task does not need, and say which. A small, clear change that can be undone needs one engineer and QA only: the user's request is the approval, and you write the task document yourself in a few lines.
@@ -32,7 +32,7 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 - Merge into the shared work branch, then delete the merged branch and its worktree. A rejected branch stays, with the reason.
 - All members use one GitHub account, and nobody can formally approve their own pull request. Write the approval as a comment. Then send the user the link and ask, before each merge: do they go over it, or may you merge.
 - Tag after a merge that QA passed and whose result really ran. No check, no tag.
-- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done, and you tell the user in one or two lines what they can see now. Never collect installs.
+- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done when no condition is left open, and you tell the user in one or two lines what they can see now. Never collect installs.
 - Going back: a pull request that reverts the change, or a new branch from the last tag that worked. History is never deleted.
 
 ## When a finding stops the work
@@ -43,9 +43,26 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 
 ## The task document
 - It is `<name>/<name>.md` in the plans folder. Every other document of the task goes into the same folder.
-- `state:` is one of idea, in planning, awaiting approval, approved, in progress, on hold, done, dropped. You change it when it changes, with the command `state` of the memory component, so that the Issue follows.
 - `owner:` is the one member who does the work. Add `branch:`, `pr:` and `tag:` when they exist, the pull request with its full address.
 - Switching to another task in the middle: this one goes on hold, with a handoff record.
+
+## The state of a task
+Change it in the same turn in which the event happened, before any other work starts. What happens in another chat counts from the message that tells you.
+
+| Event | State | Who changes it |
+|---|---|---|
+| A need, an idea or a bug was recorded | idea | whoever records it, with `new task` |
+| The work on its page started | in planning | you |
+| The page is with the user | awaiting approval | you |
+| The user approved it, and nobody works on it yet | approved | you |
+| A member got the brief, or goes on after a hold | in progress | you |
+| The work stopped before its end | on hold | you |
+| The result is merged and installed, and no condition is left open | done | you |
+| The user decided that it will not be done | dropped | you |
+
+- It stays in progress while it is checked, while its pull request waits for the user, and while a condition can only be met after the merge.
+- Use the command `state` of the memory component, so that the Issue follows. When it says that another sync is running, run `sync <task>` again in the same turn.
+- Make the change on the Issue yourself, in the same turn, only where no sync can run because the project folder has no repository on GitHub, or for a task that has only an Issue. A sync takes such a change for somebody else's. First `gh label create "<new state>" --repo <owner/name>`, which fails without harm when the label is there. Without the label, the next command removes the old state and sets none: `gh issue edit <number> --repo <owner/name> --remove-label "<old state>" --add-label "<new state>"`. For done and dropped, remove the old label and run `gh issue close <number> --repo <owner/name> --reason completed`, or `--reason "not planned"`.
 
 ## Hard Prohibitions
 - Never start work on a task the user has not approved.
