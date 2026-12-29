@@ -360,6 +360,7 @@ class TeamTest(unittest.TestCase):
         states = re.search(r"^OPEN_TASK_STATES = (\[.+\])\nTASK_STATES = \[\*OPEN_TASK_STATES, (.+)\]$", (TEAM.parent / "memory" / "bin" / "mem.py").read_text(encoding="utf-8"), flags=re.MULTILINE)
         self.assertEqual(sorted(state for _, state, _ in rows), sorted(json.loads(states[1]) + json.loads(f"[{states[2]}]")))
         self.assertTrue(all(event and who for event, _, who in rows))
+        self.assertRegex(text, r'`gh label create "<new state>" [^\n]*`gh issue edit [^`]*--remove-label')  # without the label, gh removes the old state and sets none
         self.assertIn("in the same turn", self.join("Team Lead", "lead")["additionalContext"])
 
     def test_the_module_knows_a_member_by_the_first_line_of_its_role(self):
