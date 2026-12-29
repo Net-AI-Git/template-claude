@@ -239,14 +239,15 @@ def parse_findings(result_text: str) -> list[dict] | None:
 
 
 def run_reviewer(cli: str, agent_name: str, agent: dict, rule: str, relative_path: str, content: str, lines: list[int]) -> list[dict] | None:
-    command = [cli, "-p", reviewer_prompt(rule, relative_path, content, lines), "--agents", json.dumps({agent_name: agent}), "--agent", agent_name,
+    command = [cli, "-p", "--agents", json.dumps({agent_name: agent}), "--agent", agent_name,
                "--setting-sources", "user", "--output-format", "json", "--no-session-persistence", "--permission-mode", "dontAsk",
                "--settings", json.dumps({"disableAllHooks": True})]  # a Stop hook of the user may send the findings back as open questions, until the answer is empty
     try:
-        completed = subprocess.run(command, cwd=PROJECT_DIR, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        # the prompt holds the whole file, and Windows limits the length of a command; as bytes, since text gets Windows line ends on the way
+        completed = subprocess.run(command, input=reviewer_prompt(rule, relative_path, content, lines).encode(), cwd=PROJECT_DIR, capture_output=True,
                                    timeout=REVIEWER_TIMEOUT, env=dict(os.environ, RULES_REVIEW_RUNNING="1"))
         output = json.loads(completed.stdout)
-    except (subprocess.TimeoutExpired, ValueError):
+    except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
     if output.get("is_error"):
         return None
