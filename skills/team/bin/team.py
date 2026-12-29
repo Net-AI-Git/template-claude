@@ -33,7 +33,7 @@ LEAD = "Team Lead"
 HARNESS = "Harness Engineer"
 REVIEW_DAYS = 3
 SYNC_MINUTES = 10
-ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
+ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{lead} manages and does not carry out the work, so this change goes to a worker. {lead} writes files only under {places}."

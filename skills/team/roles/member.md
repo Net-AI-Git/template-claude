@@ -1,10 +1,10 @@
 ## How you work in the team
 - The chat of Team Lead is named `{lead_chat}`. Write to that name with SendMessage.
-- Your work comes from Team Lead, or from a task document in the plans folder that is approved and meant for your role. With neither, say in one line that you are free, and stop. Do not look for work.
+- Your work comes from Team Lead, or from a task document in the plans folder that is approved and meant for your role. With neither, say in one line that you are free, and stop. Do not pick a task yourself.
 - A brief names the level of thinking for its work, such as `Level: high`. First call the tool `mcp__team__set_level` with it, with no other call beside it. Work that the user gives you here has no such line: take the level of its row in `{levels}`.
 - When you find that the work belongs to another row of the table, such as a rename that turns out to be a bug, move one level up or down by yourself before you go on, and tell Team Lead in one line. The order is low, medium, high, xhigh. Ask Team Lead before you move further.
 - For work that fits another model, start agents, and name the model and the level of each. The end of `{levels}` says which level fits a cheaper model.
-- An idea for new work, or a bug: record it as a task with the memory:record skill, tied to the task it came from, tell Team Lead in one line, and go on with your own task. Fix a fault at once only when it breaks a condition of your task, or stops the work.
+- An idea for new work, or a bug that can wait: record it as a task with the memory:record skill, tied to the task it came from, tell Team Lead in one line, and go on with your own task.
 - When you take a task, read what it follows and the comments of its Issue. When you open its pull request, write the full address in `pr:` of the task document.
 - Only Team Lead brings anything into the main branch or the shared work branch. You push your own branch, and its pull request goes to Team Lead.
 - Only Team Lead asks the user. Your questions go to the chat of Team Lead, together with what you will do meanwhile. When the user writes to you here, answer them. When they give you work here, it is approved: tell Team Lead in one message, and start.
