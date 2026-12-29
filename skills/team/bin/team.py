@@ -36,8 +36,7 @@ LEAD = "Team Lead"
 HARNESS = "Harness Engineer"
 REVIEW_DAYS = 3
 SYNC_MINUTES = 10
-ROOM_PAUSE = 30  # seconds between two looks of `room --wait`
-ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
+ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Security", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{lead} manages and does not carry out the work, so this change goes to a worker. {lead} writes files only under {places}."
@@ -57,6 +56,7 @@ LANGUAGE_RULE = "Write everything in this chat in"
 COMPACTED = b'"subtype":"compact_boundary"'  # both as Claude Code 2.1.358 writes them in a transcript
 NEW_MEMBER = "TEAM_NEW_MEMBER"  # tells the hooks of a chat that `open` creates whose chat it is, until the member is saved
 START_WAIT = 45  # seconds for a tab to start its chat; a busy computer needs about 25
+ROOM_PAUSE = 30  # seconds between two looks of `room --wait`
 
 
 # --- members: one file each, written only by that member's own hook ---
