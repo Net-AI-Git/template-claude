@@ -343,7 +343,7 @@ def synced_line(agreed: dict) -> str:
 
 def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> list:
     """Brings these tasks in line with their Issues, or without names all of them, and takes in new Issues. Returns what happened, a line for each.
-    The places in the order are written for all tasks every time, because one change moves the others."""
+    The order is settled for all tasks every time, because one change moves the others."""
     issues, lock = github(), root / FOLDER / "local" / "sync.lock"
     if not take_lock(lock):
         return ["GitHub: another sync is running. The documents are saved, and the next sync takes them"]
@@ -359,7 +359,7 @@ def sync_with_github(root: Path, names: list = (), is_settled: bool = False) -> 
             if number_in(repository, task) not in shared and (not names or task["path"].name in names):
                 lines += sync_task(root, repository, task["path"], found, is_settled)
                 lines += [] if names else merged_and_open(root, task)
-        return lines + show_order(root, repository, found, shared)
+        return lines + settle_order(root, repository, found, shared)
     except issues.GitHubError as error:
         return [f"{NOT_SYNCED}: {error}. The documents are saved"]
     finally:
@@ -480,19 +480,35 @@ def write_back(path: Path, compared: dict, taken: dict, agreed: dict) -> list:
     return late
 
 
-def show_order(root: Path, repository: dict, found: dict, shared: dict) -> list:
-    """Each Issue shows the place that the chats see. Returns only what failed."""
-    issues, everything, lines = github(), tasks(root), []
-    places = {task["path"]: place for place, task in enumerate(queue(everything), 1)}
-    for task in everything:
-        number = number_in(repository, task)
-        if not number or number in shared:
-            continue
-        labels = found[number]["labels"] if number in found else []  # an Issue that this sync opened has no place yet
-        try:
-            issues.show_place(root, repository, number, labels, places.get(task["path"], 0))
-        except issues.GitHubError as error:
-            lines.append(f"GitHub: {one_line(task['title'])}: its place in the order was not written: {error}")
+def settle_order(root: Path, repository: dict, found: dict, shared: dict) -> list:
+    """All chats see one order, also those on another computer. What the labels said at the last sync tells who changed it, and GitHub counts when both did.
+    A sync that takes the order writes no label: the other computer may be in the middle of writing. The next one takes the rest, and closes gaps."""
+    issues, path = github(), root / FOLDER / "local" / "order.json"
+    agreed = json.loads(read_file(path)) if path.is_file() else {}
+    everything = tasks(root)
+    numbers = {task["path"]: number_in(repository, task) for task in everything if number_in(repository, task) not in ("", *shared)}
+    labels = {task: found[number]["labels"] if number in found else [] for task, number in numbers.items()}  # an Issue that this sync opened has no place yet
+    seen = {task: issues.place_in(labels[task]) for task in numbers}
+    waiting = [task["path"] for task in queue(everything)]
+    theirs = sorted((task for task in waiting if seen.get(task)), key=lambda task: (seen[task], task.name))
+    before = sorted((task for task in theirs if task.name in agreed), key=lambda task: (agreed[task.name], task.name))
+    ours, lines = [task for task in waiting if task in theirs], []
+    if theirs not in (before, ours):
+        for place, task in enumerate(theirs, 1):
+            change_document(task, order=str(place))
+        lines = ["The order was changed here and on GitHub, and the one on GitHub counts. If a task still has to come first, run next again"
+                 if [task for task in ours if task in before] != before else "Taken from GitHub: the order of the tasks"]
+    else:
+        places = {task: place for place, task in enumerate(waiting, 1)}
+        for task, number in numbers.items():
+            try:
+                issues.show_place(root, repository, number, labels[task], places.get(task, 0))
+                seen[task] = places.get(task, 0)
+            except issues.GitHubError as error:
+                lines.append(f"GitHub: {one_line(read_task(task)['title'])}: its place in the order was not written: {error}")
+    known = {task.name: seen[task] for task in waiting if seen.get(task)}
+    if known != agreed:
+        replace_file(path, json.dumps(known, indent=2, ensure_ascii=False) + "\n")
     return lines
 
 

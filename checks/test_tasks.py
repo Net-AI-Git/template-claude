@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -424,7 +425,7 @@ class TaskTest(unittest.TestCase):
         self.github.calls = []
         self.assertEqual((self.sync(), len(self.github.calls)), ("", 2))
 
-    def test_a_place_that_someone_changes_on_github_is_written_again_and_changes_nothing(self):
+    def test_a_label_that_changes_no_order_is_written_again(self):
         path, issue = self.synced(header="order: 1\n")
         before = path.read_text(encoding="utf-8")
         for labels in (["approved", "Order: 7", "help wanted", "order: by phone"], ["approved", "help wanted", "order: by phone"]):
@@ -439,6 +440,77 @@ class TaskTest(unittest.TestCase):
         self.assertIn("GitHub: a: its place in the order was not written: no network", self.sync())
         self.github.broken = ()
         self.assertEqual((self.sync(), self.places()), ("", {"a": "order: 2", "b": "order: 1"}))
+
+    # two computers with one order
+
+    def on(self, computer, *arguments):
+        """A sync there, or a command. Both computers have their own documents, and the Issues in common."""
+        root, self.root = self.root, self.root / computer
+        try:
+            self.mem.create_folder(self.root / "_memory")
+            if not arguments:
+                return self.sync()
+            with mock.patch.object(self.mem, "print", create=True) as printed:
+                self.run_command(*arguments)
+            return printed.call_args[0][0]
+        finally:
+            self.root = root
+
+    def order(self, computer):
+        return " ".join(task["title"] for task in self.mem.queue(self.mem.tasks(self.root / computer)))
+
+    def two_computers(self):
+        """The Issues c, a, b, d in this order on both, with a gap in the numbers. d has no place yet."""
+        for name in "abc":
+            self.github.add(name, labels=["approved", f"order: {'bca'.index(name) + 2}"])
+        self.github.issues["3"]["labels"][1] = "order: 1"
+        self.github.add("d", labels=["in progress"])
+        self.github.labels = {"approved", "in progress", *(f"order: {place}" for place in range(1, 9))}
+        return self.places()
+
+    def test_a_computer_without_documents_takes_the_order_and_changes_no_label(self):
+        before = self.two_computers()
+        self.github.calls = []
+        for computer in ("one", "two"):
+            self.on(computer)
+            self.assertEqual((self.order(computer), self.places()), ("c b a d", before))
+        self.assertEqual([call for call in self.github.calls if call[0] != "api"], [])
+        self.assertEqual((self.on("one"), self.on("two"), self.places()), ("", "", {"c": "order: 1", "b": "order: 2", "a": "order: 3", "d": "order: 4"}))
+
+    def test_a_new_order_on_one_computer_reaches_the_other(self):
+        self.two_computers()
+        for computer in ("one", "two", "one", "two"):
+            self.on(computer)
+        self.on("one", "next", "a", "d")
+        after = self.places()
+        self.assertEqual(after, {"a": "order: 1", "d": "order: 2", "c": "order: 3", "b": "order: 4"})
+        self.assertEqual((self.on("two"), self.order("two"), self.places()), ("Taken from GitHub: the order of the tasks", "a d c b", after))
+        self.on("two", "state", "a", "done")
+        self.assertEqual((self.on("one"), self.order("one"), self.places()), ("Taken from GitHub: a: state, approved -> done", "d c b", {"a": "", "d": "order: 1", "c": "order: 2", "b": "order: 3"}))
+        self.assertEqual((self.on("two"), self.on("one")), ("", ""))
+
+    def test_an_order_that_changed_on_both_computers_is_the_one_on_github_and_the_chat_hears_it(self):
+        self.two_computers()
+        for computer in ("one", "two", "one", "two"):
+            self.on(computer)
+        self.on("one", "next", "a")
+        self.assertIn("The order was changed here and on GitHub", self.on("two", "next", "b"))
+        self.assertEqual((self.order("two"), self.on("one"), self.on("two"), self.order("one")), ("a c b d", "", "", "a c b d"))
+        self.on("two", "next", "b")
+        self.on("one")
+        self.assertEqual((self.order("one"), self.order("two")), ("b a c d", "b a c d"))
+
+    def test_an_order_that_is_written_halfway_is_not_spoiled_by_the_other_computer(self):
+        self.two_computers()
+        for computer in ("one", "two", "one", "two"):
+            self.on(computer)
+        self.github.during["edit"] = lambda: setattr(self.github, "broken", ("issue", "edit"))
+        self.assertIn("its place in the order was not written", self.on("one", "next", "d"))
+        self.github.broken = ()
+        self.on("two")
+        for computer in ("one", "two"):
+            self.on(computer)
+        self.assertEqual((self.order("one"), self.order("two"), self.places()), ("d c b a", "d c b a", {"d": "order: 1", "c": "order: 2", "b": "order: 3", "a": "order: 4"}))
 
     def test_a_follow_up_shows_what_it_continues(self):
         self.synced(name="first")
