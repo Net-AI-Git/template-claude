@@ -203,6 +203,9 @@ Say these out loud rather than pretending they are solved:
   after the content was composed — and after `/compact` it is gone until a matching file is touched
   again. The `require-rules` hook and `01-teach-lesson.md` Section 2 cover this; the latter is the
   reason that file stays unscoped.
+  The `PreCompact` hook in `settings.json` makes the second half true: by itself, Claude Code puts the
+  full text of rules it loaded shortly before back into the chat, but only the name of a file that changed
+  on disk since then. That is not documented (seen in 2.1.358). A compact in the middle of a turn can still bring rules back.
 - **Git LFS and our `pre-push` hook.** A repository has room for one `pre-push` hook. When git LFS starts in a repository
   that already has ours, it cannot add its own, and `git push` sends the commits without the large files — from the user's own
   terminal too. GitHub refuses such a push with an error; another server may take it and say nothing. Fallback:
