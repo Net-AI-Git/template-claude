@@ -23,6 +23,7 @@ async function levelOfChat($) {
 
 export const followLevel = on => {
   on('tool.call', { tool: 'mcp__team__set_level' }, async ($, e) => {
+    if (e.agentId !== undefined) return { deny: 'An agent has no level to set: this tool changes the level of the chat that started it. Go on with your work.' }
     await $.store.set(await $.session.id(), e.level)
     startsNextTurn = e.level !== current
     return { result: startsNextTurn
