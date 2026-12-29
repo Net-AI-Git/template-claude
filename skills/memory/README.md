@@ -53,7 +53,7 @@ Every task has a folder in `plans/` with its document, `plans/<name>/<name>.md`,
 
 ## Known limits
 - A git worktree of a project that does not track `.claude/` has no copy of this component. Records written there with the full command still reach the main folder.
-- A nested project with its own `.claude/` needs its own copy of this component to connect its built-in memory. The records of both go to the outer project.
+- A nested project with its own `.claude/` needs its own copy of this component to connect its built-in memory. When the outer project is a git repository, the records of both go there. Otherwise the next line holds.
 - A folder or a repository that lies inside a folder with a `_memory/` counts as part of that outer project, unless the repository has a `_memory/` or its own copy of this component in `.claude/skills/memory`. `.claude` never gets one. Worktrees of a bare repository get a memory folder each.
 - That an old note was not copied, because the new folder has other content under the same name, is said once. The old note stays in the old folder.
 - Nothing can write a careful record right before an automatic compaction. That is why records are written at once.
