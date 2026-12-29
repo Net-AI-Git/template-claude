@@ -51,7 +51,7 @@ HOST_BLOCKS = re.compile(r"(?:\s*<(browser_instruction|ide_\w+|system-reminder)\
 ROLE_LINE = re.compile(r"^Team role:[ \t]*(\S.*)", flags=re.IGNORECASE | re.MULTILINE)
 LANGUAGE_RULE = "Write everything in this chat in"
 COMPACTED = b'"subtype":"compact_boundary"'  # both as Claude Code 2.1.358 writes them in a transcript
-GIVEN_BY_A_HOOK = b'"type":"hook_additional_context"'
+NEW_MEMBER = "TEAM_NEW_MEMBER"  # tells the hooks of a chat that `open` creates whose chat it is, until the member is saved
 START_WAIT = 45  # seconds for a tab to start its chat; a busy computer needs about 25
 
 
@@ -197,17 +197,31 @@ def transcript_of(chat: str) -> Path:
 
 def lacks(root: Path, name: str, transcript: Path) -> list:
     """What the member does not have in its context. On a loaded computer Claude Code cancels a hook and goes on without its text,
-    and only the transcript shows it. A summary may quote the text, so only what a hook gave since the last compaction counts."""
+    and only the transcript shows it. Other rows, such as a summary, may quote the text, so only what a hook gave counts."""
     try:
         rows = transcript.read_bytes()
     except OSError:
         return []
-    rows = rows[rows.rfind(COMPACTED) + 1:]
-    if NOT_READY.format(chat=chat_name(root, name)).encode("utf-8") in rows:  # one refusal is enough, also when a later version writes its rows in another form
-        return []
-    given = b"\n".join(row for row in rows.split(b"\n") if GIVEN_BY_A_HOOK in row)
     needed = {"role text": role_line(name), "language": chat_language(root) and LANGUAGE_RULE}
-    return [what for what, text in needed.items() if text and text.encode("utf-8") not in given]
+    given, last_answer = [], ""  # each text with the answer whose tool call brought it
+    for row in rows[rows.rfind(COMPACTED) + 1:].split(b"\n"):
+        if not any(mark in row for mark in (b'"type":"assistant"', b'"type":"hook_additional_context"', b'"is_error":true')):
+            continue
+        with contextlib.suppress(ValueError):  # a row that is still being written
+            row = json.loads(row)
+            message, attachment = row.get("message") or {}, row.get("attachment") or {}
+            if row["type"] == "assistant":
+                last_answer = message.get("id")
+            elif attachment.get("type") == "hook_additional_context":
+                given.append(("\n".join(attachment["content"]), last_answer if attachment.get("hookEvent") == "PreToolUse" else ""))
+            elif row["type"] == "user" and is_refusal(message["content"], NOT_READY.format(chat=chat_name(root, name))):
+                given.append(("\n".join(filter(None, needed.values())), last_answer))  # so one refusal is enough, also when the row of its text changes its form
+    read = "\n".join(text for text, answer_id in given if not answer_id or answer_id != last_answer)  # Claude wrote all calls of one answer before it read any result
+    return [what for what, text in needed.items() if text and text not in read]
+
+
+def is_refusal(content: list, sentence: str) -> bool:
+    return any(block.get("type") == "tool_result" and re.match(r"PreToolUse:\S+ hook error: " + re.escape(sentence), str(block.get("content"))) for block in content)
 
 
 def members_without_role(root: Path) -> str:
@@ -228,7 +242,7 @@ def project_folder(root: Path) -> str:
 
 def create_chat(claude: str, root: Path, name: str) -> tuple:
     session = str(uuid.uuid4())
-    environment = {key: value for key, value in os.environ.items() if key not in OF_THIS_CHAT}
+    environment = {key: value for key, value in os.environ.items() if key not in OF_THIS_CHAT} | {NEW_MEMBER: name}
     try:
         result = subprocess.run([claude, "-p", "--session-id", session, "--name", chat_name(root, name)], input=FIRST_MESSAGE.format(name=name).encode("utf-8"),
                                 cwd=project_folder(root), env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -382,7 +396,7 @@ def on_prompt(event: dict, root: Path) -> str:
 
 
 def on_tool(event: dict, root: Path) -> str:
-    name = member_name(root, event["session_id"])
+    name = member_name(root, event["session_id"]) or os.environ.get(NEW_MEMBER, "")
     if not name:
         return ""
     what = [] if event.get("agent_id") else lacks(root, name, Path(event.get("transcript_path", "")))

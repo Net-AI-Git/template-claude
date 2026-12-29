@@ -52,6 +52,15 @@ class TeamTest(unittest.TestCase):
         self.write(chat, {"type": "attachment", "attachment": {"type": "hook_additional_context", "content": [output["additionalContext"]], "hookEvent": event}}
                    if output else {"type": "attachment", "attachment": {"type": "hook_cancelled", "hookEvent": event}})
 
+    def answers(self, chat, message):
+        """A row of an answer of Claude. The calls of one answer have the same message id."""
+        self.write(chat, {"type": "assistant", "message": {"id": message, "role": "assistant", "content": [{"type": "tool_use", "id": f"call of {message}", "name": "Bash", "input": {}}]}})
+
+    def refuses(self, chat, output, message):
+        self.answers(chat, message)
+        self.arrives(chat, output, "PreToolUse")
+        self.write(chat, {"type": "user", "message": {"content": [{"type": "tool_result", "content": f"PreToolUse:Bash hook error: {output['permissionDecisionReason']}", "is_error": True}]}})
+
     def compact(self, chat, summary="The work so far."):
         self.write(chat, {"type": "system", "subtype": "compact_boundary"}, {"type": "user", "message": {"role": "user", "content": summary}, "isCompactSummary": True})
 
@@ -232,7 +241,10 @@ class TeamTest(unittest.TestCase):
                 refused = self.hook("PreToolUse", "qa", tool_name="Bash", tool_input={})
                 self.assertEqual((refused["permissionDecision"], role in refused["additionalContext"], language in refused["additionalContext"]), ("deny", True, True))
                 self.assertIn("role text and language", refused["permissionDecisionReason"])
-                self.arrives("qa", refused, "PreToolUse")
+                self.refuses("qa", refused, "msg_1")
+                self.answers("qa", "msg_1")
+                self.assertEqual(self.use("Bash", "qa"), "deny", "another call of the same answer, which was written before the role was read")
+                self.answers("qa", "msg_2")
                 self.assertEqual(self.use("Bash", "qa"), "")
                 self.assertNotIn(role, self.hook("UserPromptSubmit", "qa", prompt="Check this.")["additionalContext"])
 
@@ -251,8 +263,40 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(self.hook("PreToolUse", "qa", agent_id="a1", tool_name="Bash", tool_input={}), {})  # an agent has its own context and its own role
         self.assertEqual(self.use("Bash", "no transcript"), "")
         reason = self.hook("PreToolUse", "qa", tool_name="Bash", tool_input={})["permissionDecisionReason"]
-        self.write("qa", {"type": "user", "message": {"content": [{"type": "tool_result", "content": reason}]}})  # and the text itself in a form this version does not know
+        self.refuses("qa", {"additionalContext": "", "permissionDecisionReason": reason}, "msg_1")  # the text itself came in a form this version does not know
+        self.answers("qa", "msg_2")
         self.assertEqual(self.use("Bash", "qa"), "")
+
+    def test_a_quoted_refusal_is_no_refusal(self):
+        self.join("QA", "qa")
+        self.arrives("qa", None, "SessionStart")
+        reason = self.hook("PreToolUse", "qa", tool_name="Bash", tool_input={})["permissionDecisionReason"]
+        self.compact("qa", summary=f"A call was refused: PreToolUse:Bash hook error: {reason}")
+        self.write("qa", {"type": "api-request-blob", "message": {"role": "user", "content": reason}},
+                   {"type": "user", "message": {"content": [{"type": "tool_result", "content": f"grep found: {reason}", "is_error": True}]}})
+        self.answers("qa", "msg_9")
+        self.assertEqual(self.use("Bash", "qa"), "deny")
+        self.assertIn("# You are QA", self.hook("UserPromptSubmit", "qa", prompt="Go on.")["additionalContext"])
+
+    def test_a_row_that_is_cut_off_does_not_stop_the_hook(self):
+        self.arrives("qa", self.join("QA", "qa"))
+        with self.transcript("qa").open("a") as file:
+            file.write('{"type":"assistant","message":{"id":"msg')
+        self.assertEqual(self.use("Bash", "qa"), "")
+
+    def test_a_chat_that_open_creates_is_checked_from_its_first_answer(self):
+        self.command("language", "English")
+        seen = {}
+
+        def answers_with_a_tool(arguments, **options):
+            chat = arguments[arguments.index("--session-id") + 1]
+            self.arrives(chat, None)
+            with mock.patch.dict(self.env, {key: value for key, value in options["env"].items() if key not in self.env}):
+                seen.update(self.hook("PreToolUse", chat, tool_name="Bash", tool_input={}))
+            return mock.Mock(returncode=0, stdout=b"")
+        self.component(subprocess=mock.Mock(run=answers_with_a_tool), show_chat=lambda member: True).command_open(self.project, ["QA"])
+        self.assertEqual((seen.get("permissionDecision"), "# You are QA" in seen.get("additionalContext", "")), ("deny", True))
+        self.assertEqual(self.use("Bash", "another chat"), "")
 
     def test_the_lead_is_told_which_member_is_without_its_role(self):
         self.command("language", "English")
