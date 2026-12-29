@@ -25,7 +25,7 @@ Teams on several computers can share the Issues of one repository. Give each tea
 ## The roles
 Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, QA, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
 
-Between 23:00 and 08:00, by the clock of the computer, Team Lead asks you nothing, installs nothing and merges nothing into the main branch. A question that is still open on the screen at 23:00 is closed. What waits is saved, the work goes on, and from 08:00 on you get all of it together.
+Between 23:00 and 08:00, by the clock of the computer, Team Lead asks you nothing, installs nothing and merges nothing into the main branch. A question that is still open on the screen at 23:00 is closed. What waits is saved, the work goes on, and from 08:00 on you get all of it together. A member that is stuck on a question to you writes down where it stopped and pauses, another one takes the next task, and after your answer the first one goes on from there. When the task of an extra member is done, Team Lead tells you that you can close its tab.
 
 Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. Three days after its last review, Team Lead sends it a new one the next time that chat is opened.
 

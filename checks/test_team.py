@@ -431,6 +431,15 @@ class TeamTest(unittest.TestCase):
             self.assertEqual((self.due("QA"), self.due("another chat")), ({}, {}))
             self.assertNotIn("It is night", str(self.hook("UserPromptSubmit", "QA", prompt="Go on.")))
 
+    def test_a_member_that_is_stuck_at_night_saves_its_question_under_the_title_that_the_morning_looks_for(self):
+        self.join("Team Lead", "lead")
+        title = re.search(r"your question waits for the morning, save it .* titled `([^`]+) \.\.\.`", self.join("AI Engineer", "engineer")["additionalContext"])[1]
+        self.env["TZ"] = zone_where_it_is(3)
+        self.assertIn("tell it that its question waits for the morning", str(self.hook("UserPromptSubmit", "lead", prompt="Go on.")))
+        self.mem("new", "handoff", f"{title} A or B?", "--to", "Team Lead", text="Next: build A or B.")
+        self.env["TZ"] = zone_where_it_is(8)
+        self.assertIn("A or B?", self.due()["prompt"])
+
     def test_what_was_saved_at_night_reaches_the_lead_once_in_the_morning(self):
         self.join("Team Lead", "lead")
         self.env["TZ"] = zone_where_it_is(8)

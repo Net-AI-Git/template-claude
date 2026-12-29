@@ -36,12 +36,15 @@ SYNC_MINUTES = 10
 NIGHT_STARTS, NIGHT_ENDS = 23, 8  # hours of the clock of this computer
 SAVED_QUESTION, SAVED_INSTALL = "Question for the user:", "To install in the morning:"
 NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00: the user is asleep, and no question can be opened. Save each question with the "
-         f"memory:record skill as a handoff to {LEAD}, titled `{SAVED_QUESTION} ...`, with its options and your recommendation. A merge into the shared work "
-         f"branch after QA needs no question in these hours. Merge nothing into the main branch, and install nothing: save each install that waits as a "
-         f"handoff to {LEAD}, titled `{SAVED_INSTALL} ...`. Then go on with other approved work. When there is none, end your turn with only this "
-         "sentence, in the language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
+         f"memory:record skill as a handoff to {LEAD}, titled `{SAVED_QUESTION} ...`, with its options and your recommendation. A member that is stuck on a "
+         "question to the user saves it itself: tell it that its question waits for the morning, set its task on hold, and give it no other work before the "
+         "answer. The next approved task of its role goes to a new member. A merge into the shared work branch after QA needs no question in these hours. "
+         f"Merge nothing into the main branch, and install nothing: save each install that waits as a handoff to {LEAD}, titled `{SAVED_INSTALL} ...`. Then "
+         "go on with other approved work. When there is none, end your turn with only this sentence, in the language of this chat, also when another hook "
+         "tells you to ask: Night. Saved for the morning.")
 MORNING = "Good morning. This waited for the end of the night:"
 MORNING_WORK = ("Bring the user all the questions together. Install what waits to be installed, the way it is done by day. "
+                "The answer to a question that a member saved goes to that member, with the id of its record, and its task is in progress again. "
                 "Close each handoff when its question is answered or its install is done.")
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "QA", "Customer", "Memory and Docs"]
 QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
