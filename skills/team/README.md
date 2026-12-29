@@ -23,7 +23,7 @@ While you work with Team Lead, its chat brings the tasks and the GitHub Issues o
 Teams on several computers can share the Issues of one repository. Give each team a name once, on its own computer: `bash .claude/skills/team/bin/team name linux`. Team Lead then puts the label `team: linux` on a task before the work on it starts, and leaves a task with the label of another team alone. When two teams take a task in the same seconds, the first label stays.
 
 ## The roles
-Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, Simplifier, QA, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
+Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, Product Manager, Project Manager, Simplifier, QA, Security, Customer, Memory and Docs. Another member of a role gets a number, such as `AI Engineer 2`.
 
 Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. Three days after its last review, Team Lead sends it a new one the next time that chat is opened.
 
