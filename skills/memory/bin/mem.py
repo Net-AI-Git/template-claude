@@ -55,14 +55,12 @@ def outermost_repository(start: Path) -> "Path | None":
 
 
 def find_root(start: Path) -> Path:
+    """The nearest folder with a memory, from the outermost repository upwards: a project folder can hold repositories without being one."""
     start = start.resolve()
-    repository = outermost_repository(start)
-    if repository:
-        return repository
-    for folder in [start, *start.parents]:
-        if (folder / FOLDER / "format.json").is_file():
-            return folder
-    return start
+    start = outermost_repository(start) or start
+    if start.name == ".claude":  # the harness of a project, never a project
+        start = start.parent
+    return next((folder for folder in [start, *start.parents] if (folder / FOLDER / "format.json").is_file()), start)
 
 
 def is_allowed(root: Path) -> bool:

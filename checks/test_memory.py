@@ -88,6 +88,40 @@ class MemoryTest(unittest.TestCase):
         self.decide()
         self.assertEqual(self.decide(cwd=sub).parent, self.project / "_memory" / "decisions")
 
+    def folder_of_repositories(self):
+        """A project folder that is no repository and holds two, the harness and a service, each with a worktree outside of the project."""
+        folders = []
+        for name in (".claude", "service"):
+            repository, tree = self.project / name, self.base / "work" / f"tree-of-{name}"
+            repository.mkdir()
+            self.git(repository, "init", "-q")
+            self.git(repository, "commit", "-q", "--allow-empty", "-m", "first")
+            self.git(repository, "worktree", "add", "-q", str(tree), "-b", "one")
+            (repository / "deep").mkdir()
+            folders += [repository, repository / "deep", tree]
+        return folders
+
+    def test_a_project_folder_that_holds_repositories(self):
+        folders = self.folder_of_repositories()
+        self.hook("SessionStart", source="startup")
+        for folder in (self.project, *folders):
+            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_memory" / "decisions", folder)
+        self.assertEqual([path for path in self.base.rglob("_memory")], [self.project / "_memory"])
+
+    def test_the_harness_never_gets_a_memory_of_its_own(self):
+        """Also when the project has none yet, and in a copy that got one before this was so."""
+        harness, _, tree, *_ = self.folder_of_repositories()
+        self.assertEqual(self.decide(cwd=tree).parent, self.project / "_memory" / "decisions")
+        shutil.copytree(self.project / "_memory", harness / "_memory")
+        self.assertEqual(self.decide("Another one", cwd=harness).parent, self.project / "_memory" / "decisions")
+
+    def test_a_repository_with_a_memory_keeps_it(self):
+        _, _, _, service, deep, tree = self.folder_of_repositories()
+        self.hook("SessionStart", service, source="startup")
+        self.hook("SessionStart", source="startup")
+        for folder in (service, deep, tree):
+            self.assertEqual(self.decide(cwd=folder).parent, service / "_memory" / "decisions", folder)
+
     def test_only_a_record_or_a_new_chat_creates_the_folder(self):
         for command in (["list", "decision"], ["digest"], ["check"], ["changelog"]):
             self.assertIn("no memory folder", self.mem(*command, fails=True))
