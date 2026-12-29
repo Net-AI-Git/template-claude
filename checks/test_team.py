@@ -127,10 +127,13 @@ class TeamTest(unittest.TestCase):
         lead, security = (self.join(role, f"chat-{role}")["additionalContext"] for role in ("Team Lead", "Security"))
         self.assertIn("every pull request at the same time also to Security", lead)
         self.assertIn("the answer of Security for the last commit", lead)
+        self.assertIn("When the team has no Security yet, open it with the team:recruit skill before the merge", lead)
+        self.assertRegex(lead, r"does not stop the feature by itself. Decide what is done, and record it as a decision[^\n]*Until the fix is installed[^\n]*names only the component")
+        self.assertIn("go to Team Lead by message only until the fix is installed", security)  # a task becomes an Issue, which can be public
         for part in ("vulnerabilities, passwords or keys that are exposed, and permissions that are wider", '"Nothing found" is a full answer', "Never write a password or a key itself"):
             self.assertIn(part, security)
         skill = (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8")
-        for part in ("at the same time Security, for every pull request", "No merge before Security answered for the last commit", "does not stop the feature by itself. You decide"):
+        for part in ("at the same time Security, for every pull request", "No merge before Security answered for the last commit"):
             self.assertIn(part, skill)
 
     def test_every_member_works_in_small_steps_and_looks_for_problems(self):

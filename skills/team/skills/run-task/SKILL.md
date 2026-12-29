@@ -38,7 +38,6 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 
 ## When a finding stops the work
 - Only when it is one of the three problems that are fixed at once, and can be reproduced. Any other bug becomes a task of its own at the end of the queue.
-- A finding of Security does not stop the feature by itself. You decide what is done, and record the decision, without the password or key itself.
 - An edge case goes on a list in the task document: what breaks, and when. Bring the list to the user after the minimum works. Only what they choose is added.
 - One check and one re-check. After that you decide, and record the reason. The user is asked only when you are truly torn or the harm is hard to undo.
 
