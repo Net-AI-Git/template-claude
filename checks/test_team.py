@@ -19,7 +19,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "QA", "Security", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "QA", "Security", "Customer", "Memory and Docs"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -453,6 +453,13 @@ class TeamTest(unittest.TestCase):
         self.assertIn(b"team name <name>", self.command("take", ISSUE).stderr)
         self.command("name", "linux")
         self.assertIn(b"full address", self.command("take", "7").stderr)
+
+    def test_gt_alone_owns_the_ground_truth(self):
+        texts = {role: self.join(role, role)["additionalContext"] for role in ("GT", "Team Lead", "AI Engineer")}
+        for part in ("you alone create and update the test data", "**Not yours:** checking a result against the data, which stays with QA", "Each item names its source", "without an approval of the user, also at night"):
+            self.assertIn(part, texts["GT"])
+        self.assertIn("goes to GT before the build. So does each merge that changed the code of a service, after it", texts["Team Lead"])
+        self.assertIn("the ground truth that the result is measured against, which GT creates", texts["AI Engineer"])
 
     def test_team_lead_takes_a_task_before_the_brief_whatever_its_state(self):
         text = self.join("Team Lead", "lead")["additionalContext"]  # in the role: a chat that goes on with a task often does not load the skill
