@@ -380,7 +380,9 @@ class MemoryTest(unittest.TestCase):
 
     def test_launcher_never_passes_on_an_error_code_from_a_hook(self):
         (self.temp / "python3").write_bytes(b"#!/bin/sh\necho 'Unknown option: -I' >&2\nexit 2\n")
-        (self.temp / "python3").chmod(0o755)
+        (self.temp / "python").write_bytes(f'#!/bin/sh\nexec "{Path(shutil.which(PYTHON)).as_posix()}" "$@"\n'.encode())  # not every computer has one
+        for name in ("python3", "python"):
+            (self.temp / name).chmod(0o755)
         env = {**self.env, "PATH": f"{self.temp}{os.pathsep}{self.env['PATH']}", "CLAUDE_PROJECT_DIR": str(self.project)}
         event = json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": CHAT, "cwd": str(self.project)}).encode()
         result = subprocess.run([shutil.which("bash"), (COMPONENT / "bin" / "mem").as_posix(), "hook"], capture_output=True, env=env, input=event)
