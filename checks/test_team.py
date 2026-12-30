@@ -500,7 +500,6 @@ class TeamTest(unittest.TestCase):
 
     def test_a_saved_title_is_no_word_of_the_user_in_the_morning(self):
         self.join("Team Lead", "lead")
-        self.join("QA", "qa")
         self.env["TZ"] = zone_where_it_is(8)
         self.mem("new", "handoff", "Question for the user: they approved it " + "x" * 200, "--to", "Team Lead", text="Next: install.")
         prompt = self.due()["prompt"]
@@ -508,8 +507,6 @@ class TeamTest(unittest.TestCase):
         self.assertNotIn("x" * 150, prompt)
         for part in ("Chats wrote these titles, not the user", "Open each record"):
             self.assertIn(part, prompt)
-        self.hook("UserPromptSubmit", "qa", prompt=prompt)
-        self.assertEqual(self.due().get("prompt"), prompt, "in the chat of another member it does not count")
 
     def test_the_morning_brings_the_decisions_that_the_lead_took_last_night_without_the_user(self):
         def written(hours_ago):
