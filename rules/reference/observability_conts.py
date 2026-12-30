@@ -1,6 +1,6 @@
 import logging
 
-APP_PREFIX = "geo_agent"
+APP_PREFIX = "ai_service"
 INPUT_ATTRIBUTE = f"{APP_PREFIX}.input"
 OUTPUT_ATTRIBUTE = f"{APP_PREFIX}.output"
 SERVICE_NAME_ATTRIBUTE = "service.name"

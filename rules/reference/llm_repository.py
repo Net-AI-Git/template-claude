@@ -11,7 +11,7 @@ from langchain_openai import ChatOpenAI
 from langgraph.types import Command
 from pydantic import BaseModel
 
-from ..conts import PROMPTS_DIR
+from ..conts import LLM_SEED, LLM_TEMPERATURE, PROMPTS_DIR
 from .observability_repository import ObservabilityRepository
 
 load_dotenv()
@@ -20,7 +20,7 @@ load_dotenv()
 class LlmRepository:
 
     chat_model = ChatOpenAI(base_url=os.getenv("LITELLM_API_BASE_URL"), api_key=os.getenv("LITELLM_API_KEY"), model=os.getenv("LLM_MODEL_NAME"),
-                            temperature=0.3, seed=42)
+                            temperature=LLM_TEMPERATURE, seed=LLM_SEED)
 
     @staticmethod
     async def record_model_step(request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]) -> ModelResponse:

@@ -70,8 +70,8 @@ the `Hard Prohibitions` sections are for.
 cases the rule never listed; a bare prohibition does not. That is what the `> Why …` blockquote under
 a section heading is for — one per section, never per bullet.
 
-**3. Say what to do, not only what not to do.** `Do NOT use a class` is weaker than `Module-level
-functions, no class`. Keep the negative form for the `Hard Prohibitions` block, where it is the
+**3. Say what to do, not only what not to do.** `Do NOT use requests` is weaker than `HTTP calls
+use httpx`. Keep the negative form for the `Hard Prohibitions` block, where it is the
 point.
 
 **4. Match freedom to fragility.** A fragile, one-right-way operation gets an exact command or a

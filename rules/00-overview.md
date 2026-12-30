@@ -62,7 +62,7 @@ A service root also carries its own `CLAUDE.md` — a short identity card the te
 
 - [`reference/agent_graph.py`](reference/agent_graph.py) · [`reference/agent_nodes.py`](reference/agent_nodes.py) · [`reference/agent_states.py`](reference/agent_states.py) · [`reference/checkpoint_repository.py`](reference/checkpoint_repository.py) — the canonical LangGraph agent every `agents/<agent>_graph.py` and `<agent>_nodes.py` mirrors.
 
-- [`reference/llm_repository.py`](reference/llm_repository.py) · [`reference/mcp_repository.py`](reference/mcp_repository.py) — the canonical LLM and MCP-client repositories every service's copies start from.
+- [`reference/llm_repository.py`](reference/llm_repository.py) · [`reference/mcp_repository.py`](reference/mcp_repository.py) — the canonical LLM and MCP-client repositories every service's copies start from. [`reference/llm_conts.py`](reference/llm_conts.py) is the block the LLM repository imports, merged into the service's `conts.py`.
 
 ## Universal constraints
 
@@ -72,8 +72,8 @@ A service root also carries its own `CLAUDE.md` — a short identity card the te
 ## Enforcement
 
 - When generating code: read Phase 0 → follow Phase 1 → review against Phase 2 → harden with Phase 3 → instrument with Phase 4.
-- After every turn that changed a git-tracked governed file, `rule-reviewer` agents check each changed file against each rule that
-  governs it, and return their findings as questions for the main session to fix or reject (`.claude/CLAUDE.md`, "Rule review after every code change").
+- After every turn that changed a governed file in a git repository (new files included, ignored files not), `rule-reviewer` agents
+  check each changed file against each rule that governs it, and return their findings as questions for the main session to fix or reject (`.claude/CLAUDE.md`, "Rule review after every code change").
 - Code written before this ruleset is migrated when touched: every file a change edits is brought into compliance in that
   change, creating any template directory the service lacks. New code always complies. No repo-wide refactor.
 - When any conflict arises, the stricter, more specific rule wins.
