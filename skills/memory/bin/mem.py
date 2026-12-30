@@ -15,7 +15,9 @@ SCHEMA = 1
 NEW_FOLDER, OLD_FOLDER = "_team", "_memory"  # the old one counts until `move` is through
 OWN = ("auto", "local", "team")  # what belongs to one team alone: Claude's built-in memory, the state of the chats, the members
 MOVED_AWAY = "tests/tmp/55"  # where `move` puts the folder that does not count any more, whole
+UNFINISHED = "-unfinished"
 TEAM_NAME = re.compile(r"[\w-]{1,40}")  # it becomes the name of a folder
+MOST_PASSES = 10  # before the switch; what comes after them is taken over after it
 SETTLE_SECONDS = 3  # a hook that started before the switch has written by then
 KINDS = {"decision": "decisions", "change": "changes", "handoff": "handoffs"}
 REQUIRED_LINE = {"decision": "Why:", "change": "Checked:", "handoff": "Next:"}
@@ -873,20 +875,31 @@ def command_folders(root: Path, options: "argparse.Namespace") -> None:
     print("done")
 
 
-def take_over(source: Path, target: Path, place, is_through: bool) -> int:
-    """Copies each file that the target does not have, or has in an older state, and returns how many. Zero says that all files were compared and none is missing."""
+def take_over(source: Path, target: Path, team: str, winner: str, copied: dict) -> int:
+    """Copies each file that the target does not have, or has in a version that loses to the one of the `winner`: source, newer or target. Returns how many.
+    A version that loses stays in the folder that is put away, or is copied there, and is named. `copied` holds the state of each copy made by this move."""
     import shutil  # slow to load, and every hook starts a new process
-    count = 0
+    count, aside = 0, target.parent / MOVED_AWAY / f"{target.name}-{now():%Y%m%dT%H%M%S%fZ}"
     for old in sorted(path for path in source.rglob("*") if path.is_file()):
-        new = target / place(old.relative_to(source))
-        if old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
+        new = target / (to_new if target.name == NEW_FOLDER else to_old)(old.relative_to(source), team)
+        if old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and winner == "source"):
             continue
         try:
-            if new.is_file() and (new.read_bytes() == old.read_bytes() or new.stat().st_mtime_ns > old.stat().st_mtime_ns):
-                continue
+            if new.is_file():
+                if new.read_bytes() == old.read_bytes() or (winner == "newer" and new.stat().st_mtime_ns > old.stat().st_mtime_ns):
+                    continue
+                if winner == "target":
+                    print(f"Two versions: {new.as_posix()} stays, and the other one is {old.as_posix().replace(UNFINISHED, '')}")
+                    continue
+                if new.stat().st_mtime_ns != copied.get(new):  # somebody else wrote it
+                    other = aside / new.relative_to(target)
+                    other.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(new, other)
+                    print(f"Two versions: {new.as_posix()} is now the one from {source.name}, and the other one is {other.as_posix()}")
             new.parent.mkdir(parents=True, exist_ok=True)
             part = new.with_name(f"{new.name}.{os.getpid()}.part")
             shutil.copy2(old, part)  # keeps the time, which says later which of two files is newer
+            copied[new] = part.stat().st_mtime_ns
             os.replace(part, new)
             count += 1
         except FileNotFoundError:  # a chat removed it a moment ago
@@ -896,43 +909,57 @@ def take_over(source: Path, target: Path, place, is_through: bool) -> int:
     return count
 
 
+def put_away(folder: Path, away: Path) -> Path:
+    try:
+        folder.rename(away)
+    except OSError as error:
+        raise MemError(f"{folder.as_posix()} could not be renamed: {error.strerror}. Nothing is lost: close what holds it open and run the same command again")
+    return away
+
+
+def finish_move(root: Path, away: Path, team: str, winner: str, copied: dict) -> None:
+    """The last step, for a folder that was put away. Its name says until the end that this is not done, so the next run does it when this one broke off."""
+    take_over(away, memory_folder(root), team, winner, copied)
+    print(f"The folder from before is {put_away(away, away.with_name(away.name.replace(UNFINISHED, ''))).as_posix()}, as it was.")
+
+
 def command_move(root: Path, options: "argparse.Namespace") -> None:
     """Chats go on writing during the move. They use the new folder as soon as format.json is in it, and on the way back the old one as soon as the new one is
     away. What was written up to then, or by a hook that was still running, is taken over afterwards. So it can be run again after it broke off."""
-    source, target, place = (root / NEW_FOLDER, root / OLD_FOLDER, to_old) if options.back else (root / OLD_FOLDER, root / NEW_FOLDER, to_new)
+    source, target = (root / NEW_FOLDER, root / OLD_FOLDER) if options.back else (root / OLD_FOLDER, root / NEW_FOLDER)
     require_memory(root)
-    if not source.is_dir():
+    broken_off = sorted((root / MOVED_AWAY).glob(f"*{UNFINISHED}"))
+    if not source.is_dir() and not broken_off:
         print(f"nothing to do: the memory is in {memory_folder(root).as_posix()}")
         return
-    name = root / NEW_FOLDER / "here.txt"
-    name = name if name.is_file() else source / "team" / "name.txt"
-    team = read_file(name).strip() if name.is_file() else ""
+    names = [root / NEW_FOLDER / "here.txt", *(folder / "here.txt" for folder in broken_off), root / OLD_FOLDER / "team" / "name.txt"]
+    team = next((read_file(name).strip() for name in names if name.is_file()), "")
     if not TEAM_NAME.fullmatch(team):
-        raise MemError(f"nothing was moved, because this team has no name, and its folder gets that name for good. Name it in one word with `team name <name>`, or write the word into {name.as_posix()}")
-    lock = own_folder(root) / "local" / "sync.lock"
-    if not take_lock(lock):
-        raise MemError("a sync or another move is running, so nothing was moved. Try again in a few minutes")
-    try:
-        while take_over(source, target, lambda path: place(path, team), is_through=False):
-            pass
-        if not options.back:
-            replace_file(target / "here.txt", team + "\n")
-        take_over(source, target, lambda path: place(path, team), is_through=True)  # brings format.json, and from then on the new folder counts
-    finally:
-        lock.unlink(missing_ok=True)
-    time.sleep(SETTLE_SECONDS)
-    take_over(source, target, lambda path: place(path, team), is_through=True)
-    away = root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%SZ}"
-    away.parent.mkdir(parents=True, exist_ok=True)
-    write_once(source / ".gitignore", "*\n")
-    try:
-        source.rename(away)
-    except OSError as error:
-        raise MemError(f"all files are in {target.as_posix()}. Only {source.as_posix()} could not be moved away: {error.strerror}. Close what holds it open and run the same command again")
-    take_over(away, target, lambda path: place(path, team), is_through=True)
+        raise MemError(f"nothing was moved, because this team has no name, and its folder gets that name for good. Name it in one word with `team name <name>`, or write the word into {names[-1].as_posix()}")
+    (root / MOVED_AWAY).mkdir(parents=True, exist_ok=True)
+    write_once(root / MOVED_AWAY / ".gitignore", "*\n")
+    for folder in broken_off:
+        finish_move(root, folder, team, "target", {})
+    copied, winner = {}, "target"
+    if memory_folder(root) == source:  # otherwise it is only there again, because something wrote to the old path
+        winner, lock = "newer", own_folder(root) / "local" / "sync.lock"
+        if not take_lock(lock):
+            raise MemError("a sync or another move is running, so nothing was moved. Try again in a few minutes")
+        try:
+            for _ in range(MOST_PASSES):  # while chats write without a pause, there is always one more file
+                if not take_over(source, target, team, "source", copied):
+                    break
+            if not options.back:
+                replace_file(target / "here.txt", team + "\n")
+            take_over(source, target, team, winner, copied)  # brings format.json, and from then on the new folder counts
+        finally:
+            lock.unlink(missing_ok=True)
+        time.sleep(SETTLE_SECONDS)
+        take_over(source, target, team, winner, copied)
+    if source.is_dir():
+        finish_move(root, put_away(source, root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%S%fZ}{UNFINISHED}"), team, winner, copied)
     count = sum(path.is_file() for path in target.rglob("*"))
-    print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before.")
-    print(f"The folder from before is {away.as_posix()}, as it was. The other direction: {MEM_COMMAND} move{'' if options.back else ' --back'}")
+    print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before. The other direction: {MEM_COMMAND} move{'' if options.back else ' --back'}")
     if read_settings(root, "settings.local.json").get("autoMemoryDirectory"):
         print(connect_builtin_memory(root, root, ""))
 
