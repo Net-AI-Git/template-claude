@@ -20,7 +20,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", "Task Manager"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", "Task Manager"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -807,6 +807,15 @@ class TeamTest(unittest.TestCase):
             self.assertEqual((self.use("Write", "lead", path), self.use("Edit", "lead", path), self.use("Write", "engineer", path)), ("deny", "deny", ""), path)
         for path in (self.project / "_memory" / "auto" / "note.md", self.project / "plans" / "task.md", "plans/task.md"):
             self.assertEqual(self.use("Write", "lead", path), "", path)
+
+    def test_gt_alone_owns_the_ground_truth(self):
+        texts = {role: self.join(role, role)["additionalContext"] for role in ("GT", "AI Engineer")}
+        for part in ("you alone create and update the test data", "**Not yours:** checking a result against the data, which stays with QA", "Each item names its source", "without an approval of the user, also at night"):
+            self.assertIn(part, texts["GT"])
+        run_task = (TEAM / "skills" / "run-task" / "SKILL.md").read_text(encoding="utf-8")
+        for part in ("GT creates it before the build", "When the merge changed the code of a service, send it to GT"):
+            self.assertIn(part, run_task)
+        self.assertIn("the ground truth that the result is measured against, which GT creates", texts["AI Engineer"])
 
     def test_a_member_is_told_which_approval_counts(self):
         text = self.join("QA", "qa")["additionalContext"]
