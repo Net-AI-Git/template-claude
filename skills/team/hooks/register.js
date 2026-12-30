@@ -1,3 +1,4 @@
+import { guardQuestions, startClock } from './clock.js'
 import { addLevelTool, followLevel } from './level.js'
 
 // Only Team Lead and Task Manager ask the user. A Stop hook of the user's own settings may send every chat to the question window,
@@ -6,8 +7,10 @@ import { addLevelTool, followLevel } from './level.js'
 const MEMBER = /^# You are (?!Team Lead,|Task Manager,).+, at Staff level/m
 
 export const register = on => {
+  guardQuestions(on)
   followLevel(on)
-  on('session.start', async ($, e, next) => {
+  on('session.start', async ($, e, next) => { // a module may have only one of these
+    startClock($)
     await addLevelTool($)
     return next(e)
   })

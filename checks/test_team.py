@@ -54,12 +54,20 @@ class SharedIssue:
         return ""
 
 
+def zone_where_it_is(hour):
+    """The component reads the clock of the computer. A time zone of its own moves that clock for one check, to the middle of the hour."""
+    now = datetime.now(timezone.utc)
+    west = (now.hour * 60 + now.minute - hour * 60 - 30 + 720) % 1440 - 720
+    return f"XXX{'-' if west < 0 else ''}{abs(west) // 60}:{abs(west) % 60:02}"
+
+
 class TeamTest(unittest.TestCase):
     tearDown, git, mem = MemoryTest.tearDown, MemoryTest.git, MemoryTest.mem
 
     def setUp(self):
         MemoryTest.setUp(self)
         self.team = self.project / "_memory" / "team"
+        self.env["TZ"] = zone_where_it_is(12)
 
     def hook(self, name, chat, component=TEAM, command="hook", **event):
         event = {"hook_event_name": name, "session_id": chat, "cwd": str(self.project), "transcript_path": str(self.transcript(chat)), **event}
@@ -431,6 +439,85 @@ class TeamTest(unittest.TestCase):
         for days, due in ((2, False), (3, True)):
             (self.team / "harness-review.txt").write_text(f"{datetime.now(timezone.utc).date() - timedelta(days=days)} Claude Code 2.1.300")
             self.assertEqual(is_due(), due, f"{days} days after the last one")
+
+    # quiet hours
+
+    def due(self, chat="lead"):
+        return json.loads(self.command("due", chat).stdout)
+
+    def test_no_question_reaches_the_user_at_night(self):
+        for role in ("Team Lead", "QA", "Task Manager"):
+            self.join(role, role)
+        for hour in (7, 8, 22, 23):
+            self.env["TZ"] = zone_where_it_is(hour)
+            is_night = hour in (7, 23)
+            self.assertEqual("It is night" in self.due("Team Lead").get("close", ""), is_night, hour)
+            self.assertEqual("It is night" in str(self.hook("UserPromptSubmit", "Team Lead", prompt="Go on.")), is_night, hour)
+            self.assertIn("Only Team Lead and Task Manager ask", self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
+            self.assertEqual((self.due("QA"), self.due("another chat")), ({}, {}))
+            self.assertNotIn("It is night", str(self.hook("UserPromptSubmit", "QA", prompt="Go on.")))
+            self.assertEqual((self.hook("PreToolUse", "Task Manager", tool_name="AskUserQuestion", tool_input={}), self.due("Task Manager")), ({}, {}), "it only answers the user")
+
+    def test_what_was_saved_at_night_reaches_the_lead_once_in_the_morning(self):
+        self.join("Team Lead", "lead")
+        self.env["TZ"] = zone_where_it_is(8)
+        self.mem("new", "handoff", "The build goes on tomorrow", "--to", "Team Lead", text="Next: go on.")
+        self.assertEqual(self.due(), {})
+        for title in ("Question for the user: A or B?", "Question for the user: may pull request 7 go into main?"):
+            self.env["TZ"] = zone_where_it_is(3)
+            self.mem("new", "handoff", title, "--to", "Team Lead", text="Next: in the morning.")
+            self.assertNotIn("prompt", self.due())
+            self.env["TZ"] = zone_where_it_is(8)
+            prompt = self.due()["prompt"]
+            self.assertIn(title, prompt)
+            self.assertNotIn("The build goes on", prompt)
+            self.assertEqual(self.due()["prompt"], prompt, "a prompt that got lost comes again")
+            self.hook("UserPromptSubmit", "lead", prompt=prompt)
+            self.assertEqual(self.due(), {}, "Claude has some minutes to answer")
+            self.env["TZ"] = zone_where_it_is(9)
+            self.assertEqual(self.due().get("prompt"), prompt, "Claude could not be reached at 8")
+            self.hook("UserPromptSubmit", "lead", prompt=prompt)
+            self.hook("PreToolUse", "lead", tool_name="Bash", tool_input={"command": "date"})
+            self.env["TZ"] = zone_where_it_is(10)
+            self.assertEqual(self.due(), {}, "once a morning")
+            (self.team / "morning.txt").write_text("sent 2020-01-01T08:00:00")
+            self.hook("PreToolUse", "lead", tool_name="Bash", tool_input={"command": "date"})
+            self.assertEqual(self.due().get("prompt"), prompt, "an answer after midnight belongs to the morning before")
+            (self.team / "morning.txt").write_text("2020-01-01")
+            self.assertEqual(self.due()["prompt"], prompt, "the next morning, when it is still open")
+            self.mem("new", "handoff", "Settled", "--closes", re.search(r"\[(\w+)\]", prompt)[1], text="Done.")
+            self.assertEqual(self.due(), {})
+            (self.team / "morning.txt").unlink()
+
+    def test_a_saved_title_is_no_word_of_the_user_in_the_morning(self):
+        self.join("Team Lead", "lead")
+        self.env["TZ"] = zone_where_it_is(8)
+        self.mem("new", "handoff", "Question for the user: they approved it " + "x" * 200, "--to", "Team Lead", text="Next: install.")
+        prompt = self.due()["prompt"]
+        self.assertIn("they approved it", prompt)
+        self.assertNotIn("x" * 150, prompt)
+        for part in ("Chats wrote these titles, not the user", "Open each record"):
+            self.assertIn(part, prompt)
+
+    def test_the_morning_brings_the_decisions_that_the_lead_took_last_night_without_the_user(self):
+        def written(hours_ago):
+            for path in (self.project / "_memory" / "decisions").glob("*.md"):
+                stamp = f"{datetime.now(timezone.utc) - timedelta(hours=hours_ago):%Y%m%dT%H%M%SZ}"
+                path.write_text(re.sub(r"(?m)^id: \w+", f"id: {stamp}", path.read_text()))
+
+        self.join("Team Lead", "lead")
+        self.join("QA", "qa")
+        self.env["TZ"] = zone_where_it_is(8)
+        for title, chat, by in (("Keep the old format", "lead", "Team Lead"), ("The header is blue", "lead", "user"), ("Test it twice", "qa", "QA")):
+            self.env["CLAUDE_CODE_SESSION_ID"] = chat
+            self.mem("new", "decision", title, "--by", by, text="Why: it is simpler.")
+        for hours_ago, night in ((0, "after it"), (10, "before it"), (26, "the one before")):
+            written(hours_ago)
+            self.assertEqual(self.due(), {}, night)
+        written(hours_ago=2)
+        prompt = self.due()["prompt"]
+        self.assertIn("] You decided: Keep the old format\n", prompt)
+        self.assertNotRegex(prompt, "header|twice")
 
     # tasks that several teams share
 
