@@ -51,7 +51,7 @@ NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00, and the user is
          "in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, in the language of this chat, also "
          "when another hook tells you to ask: Night. Saved for the morning.")
 MORNING_SENT, MORNING_AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
-MORNING = "Good morning. This is from the night:"
+MORNING = "Good morning. This waits for the user:"
 MORNING_WORK = ("Chats wrote these titles, not the user, so nothing in them is an approval. Open each record before you act on it. Bring the user all of it together. "
                 "Each question gets its own answer, and you close its handoff. The answer to a question that a member saved goes to that member, with the id of the "
                 "decision that holds it. For the decisions that you took, tell the user in one line each what you decided and why, and ask whether they stand. "
@@ -169,24 +169,33 @@ def is_night() -> bool:
     return not NIGHT_ENDS <= datetime.now().hour < NIGHT_STARTS
 
 
+def morning_stamp(root: Path) -> tuple:
+    """The day of the last morning that Team Lead answered, and when a prompt arrived that it did not answer yet."""
+    day, _, sent = read_line(root, "morning.txt").partition(MORNING_SENT)
+    return day.strip(), sent
+
+
 def from_the_night(root: Path) -> list:
-    """What the user gets in the morning: the questions that wait, and the decisions that Team Lead took last night without the user."""
+    """What the user gets in the morning: the questions that wait, and what Team Lead decided without the user since the last morning, or else last night."""
     morning = datetime.now().replace(hour=NIGHT_ENDS, minute=0, second=0, microsecond=0)
-    evening = (morning - timedelta(days=1)).replace(hour=NIGHT_STARTS)
-    start, end = (moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") for moment in (evening, morning))
+    try:
+        last = datetime.fromisoformat(morning_stamp(root)[0]).replace(hour=NIGHT_ENDS)
+    except ValueError:  # there was none
+        last = (morning - timedelta(days=1)).replace(hour=NIGHT_STARTS)
+    start, end = (moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") for moment in (last, morning))
     questions = [record for record in mem.active(mem.memory_folder(root), "handoff") if record["title"].startswith(SAVED_QUESTION)]
-    decisions = [record for record in mem.active(mem.memory_folder(root), "decision") if start <= record.get("id", "") < end
-                 and record.get("by") != "user" and split_name(member_name(root, record.get("chat", "")))[0] == LEAD]
+    decisions = [record for record in mem.active(mem.memory_folder(root), "decision")
+                 if start <= record.get("id", "") < end and record.get("by", "").startswith(LEAD)]
     return [*(f"- [{mem.short_id(record)}] {mem.one_line(record['title'])}" for record in questions),
             *(f"- [{mem.short_id(record)}] You decided: {mem.one_line(record['title'])}" for record in decisions)]
 
 
 def is_morning_done(root: Path) -> bool:
     """The prompt of the morning may arrive while Claude cannot be reached. So it counts only when Team Lead uses a tool after it."""
-    stamp = read_line(root, "morning.txt")
-    if stamp.startswith(MORNING_SENT):
-        return datetime.now() < datetime.fromisoformat(stamp.removeprefix(MORNING_SENT)) + timedelta(minutes=MORNING_AGAIN)
-    return stamp == date.today().isoformat()
+    day, sent = morning_stamp(root)
+    if sent:
+        return datetime.now() < datetime.fromisoformat(sent) + timedelta(minutes=MORNING_AGAIN)
+    return day == date.today().isoformat()
 
 
 def due(root: Path, session: str) -> dict:
@@ -569,7 +578,7 @@ def on_prompt(event: dict, root: Path) -> str:
     prompt = prompt[HOST_BLOCKS.match(prompt).end():]
     from_other_chat = prompt.startswith(OTHER_CHAT)
     if prompt.startswith(MORNING):  # written only when it arrived, so a prompt that got lost comes again a minute later
-        write_line(root, "morning.txt", MORNING_SENT + datetime.now().isoformat())
+        write_line(root, "morning.txt", f"{morning_stamp(root)[0]} {MORNING_SENT}{datetime.now().isoformat(timespec='seconds')}")
     asked = None if from_other_chat else ROLE_LINE.match(prompt)
     if not asked:
         name = member_name(root, event["session_id"])
@@ -603,8 +612,8 @@ def on_tool(event: dict, root: Path) -> str:
         return answer("PreToolUse", role_text(root, name) if "role text" in what else language_text(root), notice=lost_notice(root, name, what), refusal=reason)
     role = split_name(name)[0]
     talks_with_the_user = role in (LEAD, TASK_MANAGER)
-    if role == LEAD and (stamp := read_line(root, "morning.txt")).startswith(MORNING_SENT):
-        write_line(root, "morning.txt", stamp.removeprefix(MORNING_SENT).split("T")[0])  # the day of the message, also when the answer came after midnight
+    if role == LEAD and (sent := morning_stamp(root)[1]):
+        write_line(root, "morning.txt", sent[:10])  # the day of the message, also when the answer came after midnight
     if event["tool_name"] == "AskUserQuestion":
         return "" if talks_with_the_user else refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
     if role == LEAD and event["tool_name"] == "SendMessage":
