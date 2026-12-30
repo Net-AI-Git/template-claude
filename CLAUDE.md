@@ -99,8 +99,8 @@ templates, and what Claude Opus 5 needs said (and left unsaid). Read it before y
 
 ## Rule review after every code change
 
-At the end of every turn that changed a git-tracked governed file — by any tool — a `Stop` hook ([`hooks/rules_review.py`](hooks/rules_review.py))
-runs one [`rule-reviewer`](agents/rule-reviewer.md) agent per changed file × matching rule, in parallel. Their
+At the end of every turn that changed a governed file in a git repository (new files included, ignored files not) — by any tool —
+a `Stop` hook ([`hooks/rules_review.py`](hooks/rules_review.py)) runs one [`rule-reviewer`](agents/rule-reviewer.md) agent per changed file × matching rule, in parallel. Their
 findings arrive as questions: fix what the rule requires, reject the rest with a one-line reason. Only the main
 session edits — a reviewer never does. Before that, a `PreToolUse` hook denies any write whose governing rules are
 not in context and names the rule files to Read first.

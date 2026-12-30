@@ -6,14 +6,13 @@ paths:
 # repositories/ — Layer Standards
 
 > Which file an artifact goes in, where SQL lives and how `state` travels are
-> [`03-code-layout.md`](03-code-layout.md) Sections 1, 3 and 4. The `try/except` shape and every observability
-> event are [`05-error-and-logging.md`](05-error-and-logging.md). This file carries only what is true of
+> [`03-code-layout.md`](03-code-layout.md) Sections 1, 3 and 4. The `try/except` shape is
+> [`05-error-and-logging.md`](05-error-and-logging.md), and every observability call is [`06-observability.md`](06-observability.md). This file carries only what is true of
 > the repository layer and of nowhere else.
 
 ## Purpose
-All external-system access. Two categories live here and are **never mixed** in one file: the shared
-DB repository and the shared LLM repository. A shared repository is
-added when the first feature needs it.
+All external-system access. Every external system has a repository file of its own, and two systems are **never mixed** in one file.
+The file is added when the first feature needs the system, without asking the user. Observability alone is split, into three files (Section E).
 
 If a feature needs DB + LLM, the **service** coordinates between them — never the repositories
 themselves.
@@ -27,10 +26,9 @@ themselves.
 
 ## SECTION B — LLM (`llm_repository.py`)
 - One per service, shared by every feature. Class name `LlmRepository`. The LLM client as a class-level attribute — no factory, no dataclass, no `lru_cache`. All methods `@staticmethod`.
-- `chat_model` is a class-level LangChain chat model built with the same provider, model, `temperature` and `seed` as D.1. `run_agent` builds `create_agent` with it; nothing else builds a chat model.
-- Two generic call paths, nothing else: `run_prompt(feature_name, user_content, response_model, state)` for a single model call, and `run_agent(feature_name, user_content, tools, max_tool_calls, response_model, state)` for an agent step where the model picks its own tools — it builds `create_agent` with `chat_model`, `ToolCallLimitMiddleware(run_limit=max_tool_calls, exit_behavior="error")` and the middleware that writes `agent.step` on every model and tool call and passes each tool result's status to `record_tool_status`, and runs it with `config={"run_name": feature_name}`. Reaching the limit fails the call. Each loads `prompts/<feature_name>.yaml`, uses the fixed parameters (D.1) and returns the parsed `<ResponseModel>`. A feature adds a prompt file and a response model — never a method or a repository.
+- `chat_model` is a class-level LangChain chat model built once, with the provider, model and parameters of D.1. `run_agent` builds `create_agent` with it; nothing else builds a chat model.
+- Two generic call paths, nothing else: `run_prompt(feature_name, user_content, response_model, state)` for a single model call, and `run_agent(feature_name, user_content, tools, max_tool_calls, response_model, state)` for an agent step where the model picks its own tools — it builds `create_agent` with `chat_model`, `ToolCallLimitMiddleware(run_limit=max_tool_calls, exit_behavior="error")` and the middleware that writes `agent.step` on every model and tool call and passes each tool result's status to `record_tool_status`, and runs it with `config={"run_name": feature_name}`. Reaching the limit fails the call. Each loads `prompts/<feature_name>.yaml`, uses `chat_model` and returns the parsed `<ResponseModel>`. A feature adds a prompt file and a response model — never a method or a repository.
 - Model parameters, message structure and response parsing are Section D. Canonical shape: [`reference/llm_repository.py`](reference/llm_repository.py).
-- Imports: `os`, `httpx`, `yaml`, the LLM client, `langchain.agents` (`create_agent`) and `langchain.agents.middleware`, `dotenv`, `ObservabilityRepository`.
 
 ## SECTION C — General (every repository)
 - **Duplication across repositories is correct.** Each owns its own client, engine or session, and the logic lives directly in its methods. Never factor a shared caller, base class or dataclass out of two repositories — simplicity beats DRY at this layer.
@@ -44,8 +42,8 @@ themselves.
 
 ### D.1 — Loading and Parameters
 - Both load `prompts/<feature_name>.yaml` with `yaml.safe_load`. `run_prompt` passes `system_prompt` into the `messages` list; `run_agent` passes it as `create_agent(..., system_prompt=...)`.
-- Model parameters (`seed`, `top_p`, `temperature`) and the model name via `os.getenv()` go inline in the call — no `MODEL_PARAMS` constants.
-- Every call sets `temperature=0.3` unless the user states another value, and the same fixed `seed=42` on every call.
+- Model parameters and the model name via `os.getenv()` are set once, inline where `chat_model` is built — never in a call, no `MODEL_PARAMS` constants.
+- The parameters are `temperature=0.3` unless the user states another value, and the fixed `seed=42`. `top_p` is not used.
 - Every call goes to the one provider and model the service is configured with — no fallback or routing to another provider or model.
 
 ### D.2 — Message Structure
