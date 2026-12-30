@@ -667,13 +667,13 @@ def not_pushed(root: Path) -> Path:
 def push_memory(root: Path) -> "list | None":
     """Returns a line for each thing that is not on GitHub, and what is new among them is known by the file they are kept in. None: another chat pushes."""
     lock, wait = own_folder(root) / "local" / "push.lock", PUSH_WAIT_SECONDS
-    while is_shared(root) and not take_lock(lock):
+    while not take_lock(lock):
         if wait <= 0:
             return None
         time.sleep(1)
         wait -= 1
-    if not is_shared(root):  # `move --back` took the folder away meanwhile
-        return []
+        if not is_shared(root):  # `move --back` took the folder away meanwhile
+            return []
     try:
         lines = load("share").send(root / NEW_FOLDER, own_folder(root).name)
         replace_file(not_pushed(root), "".join(f"{line}\n" for line in lines))

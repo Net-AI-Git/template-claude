@@ -20,19 +20,20 @@ PLACEHOLDER = r"(<[^>\n]{0,200}>|\[[^]\n]{0,200}\]|\$\{[^}\n]{0,200}\}|\$\([^)\n
 VALUE = rf"(?![\"'`*\\]|{PLACEHOLDER})"  # a placeholder counts only when nothing comes after it
 NAMED = (r"((?<=[a-z0-9]_)pass(?![a-z])|(?<!(?<!\\)[a-z])pass(?=[\"'`]*\s*=)|passw(or)?ds?|passphrase|pwd|secret|token|credentials?|\u05e1\u05d9\u05e1\u05de\u05d4"  # the last one is Hebrew
          r"|(api|access|account|private|secret|encryption|signing)[ _-]?key)([_-][\w-]{1,20})?( for [\w .-]{1,20}| \([^)\n]{1,30}\))?")
-# The start of a key may stand right after a written \n, as in a log. When in doubt a file stays here: a wrong hit costs one line, and what was pushed cannot be taken back
+START = r"(?<!(?<!\\)[a-z0-9])"  # also right after a written \n, as in a log
+# When in doubt a file stays here: a wrong hit costs one line, and what was pushed cannot be taken back
 SECRETS = {kind: re.compile(pattern, re.IGNORECASE) for kind, pattern in {  # a file name is in lower case, and has - for _
-    "a key of GitHub": r"(?<!(?<!\\)[a-z0-9])(gh[pousr][_-][a-z0-9]{20,}|github[_-]pat[_-]\w{20,})",
-    "a key of Anthropic or OpenAI": r"(?<!(?<!\\)[a-z0-9])sk-[\w-]{20,}",
-    "a key of AWS": r"(?<!(?<!\\)[a-z0-9])a[ks]ia[0-9a-z]{16}(?![a-z0-9])",
-    "a key of Google": r"(?<!(?<!\\)[a-z0-9])(aiza[\w-]{30,}|ya29\.[\w-]{20,}|gocspx-[\w-]{20,})",
-    "a key of Slack": r"(?<!(?<!\\)[a-z0-9])(xox[a-z]-[\w-]{10,}|xapp-[\w-]{10,})|hooks\.slack\.com/services/\w+/\w+/\w+",
-    "a key of an AI service": r"(?<!(?<!\\)[a-z0-9])((gsk|hf|pcsk|r8|lsv2_pt|lsv2_sk)_\w{20,}|(tvly|xai|pplx)-[\w-]{20,}|pa-[\w-]{40,})",
-    "a key of a developer service": r"(?<!(?<!\\)[a-z0-9])(glpat-[\w-]{16,}|(npm|dckr_pat|dop_v1)_[\w-]{20,}|pypi-[\w-]{30,}|atatt3[\w=-]{20,}|dapi[0-9a-f]{32})",
-    "a key of a cloud or web service": r"(?<!(?<!\\)[a-z0-9])(([rs]k_(live|test)|whsec)_\w{16,}|sg\.[\w-]{16,}\.[\w-]{16,}|[0-9]{8,10}:aa[\w-]{30,}|[\w~.-]{3}8q~[\w~.-]{30,}|sig=[\w%+/-]{20,})",
+    "a key of GitHub": START + r"(gh[pousr][_-][a-z0-9]{20,}|github[_-]pat[_-]\w{20,})",
+    "a key of Anthropic or OpenAI": START + r"sk-[\w-]{20,}",
+    "a key of AWS": START + r"a[ks]ia[0-9a-z]{16}(?![a-z0-9])",
+    "a key of Google": START + r"(aiza[\w-]{30,}|ya29\.[\w-]{20,}|gocspx-[\w-]{20,})",
+    "a key of Slack": START + r"(xox[a-z]-[\w-]{10,}|xapp-[\w-]{10,})|hooks\.slack\.com/services/\w+/\w+/\w+",
+    "a key of an AI service": START + r"((gsk|hf|pcsk|r8|lsv2_pt|lsv2_sk)_\w{20,}|(tvly|xai|pplx)-[\w-]{20,}|pa-[\w-]{40,})",
+    "a key of a developer service": START + r"(glpat-[\w-]{16,}|(npm|dckr_pat|dop_v1)_[\w-]{20,}|pypi-[\w-]{30,}|atatt3[\w=-]{20,}|dapi[0-9a-f]{32})",
+    "a key of a cloud or web service": START + r"(([rs]k_(live|test)|whsec)_\w{16,}|sg\.[\w-]{16,}\.[\w-]{16,}|[0-9]{8,10}:aa[\w-]{30,}|[\w~.-]{3}8q~[\w~.-]{30,}|sig=[\w%+/-]{20,})",
     "a private key": r"-----begin [a-z ]*private key|putty-user-key-file",
-    "a token": r"(?<!(?<!\\)[a-z0-9])(eyj[\w-]{10,400}\.eyj[\w-]{10,4000}\.[\w-]{10,}|bearer\s+(?=[a-z+/._~-]*[0-9])[\w.~+/-]{16,}|authorization[\"'`*]*\s*[:=]\s*[\"'`*]*basic\s+[\w+/=]{8,})",
-    "a password in an address": rf"(?<!(?<!\\)[a-z0-9])[a-z][a-z0-9+.-]{{1,15}}://[^\s/:@]{{0,100}}:{VALUE}[^\s/@]{{3,200}}@",
+    "a token": START + r"(eyj[\w-]{10,400}\.eyj[\w-]{10,4000}\.[\w-]{10,}|bearer\s+(?=[a-z+/._~-]*[0-9])[\w.~+/-]{16,}|authorization[\"'`*]*\s*[:=]\s*[\"'`*]*basic\s+[\w+/=]{8,})",
+    "a password in an address": START + rf"[a-z][a-z0-9+.-]{{1,15}}://[^\s/:@]{{0,100}}:{VALUE}[^\s/@]{{3,200}}@",
     "a password in a command": rf"(?<![\w-])(--(password|token|secret|api-key)[ =]+[\"']?{VALUE}\S{{4,}}|(-u|--user)[ =]?[\"']?[^\s:\"']{{1,100}}:(?![0-9]+\b){VALUE}\S{{4,}}"
                                rf"|(sshpass|mysql|mariadb)\w*\s([^\n]{{0,200}}\s)?-p\s?[\"']?{VALUE}\S{{4,}}|login\s+\S+\s+password\s+{VALUE}\S{{4,}})",
     "a password": rf"{NAMED}([\"'`*_ \t\\]*(=>|->|[:=|]{{1,2}})[\"'`*_ \t\\]*{VALUE}\S{{4,}}|[\"',\s-]{{1,60}}value[\"']?\s*[:=]\s*[\"']?{VALUE}\S{{4,}}|[^>\n]{{0,40}}>{VALUE}[^\s<]{{4,200}}</)",
@@ -81,24 +82,20 @@ def private_repository(folder: Path, address: str) -> dict:
     return repository
 
 
-def addresses_inside(project: Path, memory: Path) -> set:
-    """Where the repositories in the project folder go. An empty one looks as if it was made for the memory."""
-    named, found = set(), set()
-    for place, folders, files in os.walk(project):
-        if ".git" in (*folders, *files) and Path(place) != memory:
-            named.update(re.findall(r"^remote\..*url (.+)$", answer(Path(place), "config", "--get-regexp", r"^remote\..*url$"), flags=re.MULTILINE))
-        folders[:] = [name for name in folders if name not in (".git", ".venv", "node_modules")]
-    for address in named:
-        try:
-            found.add(issues.repository_of(project, address)["url"])
-        except issues.GitHubError:  # not on GitHub, or this account may not write there
-            continue
-    return found
+def is_of_the_project(project: Path, memory: Path, name: str) -> bool:
+    """Whether a repository in the project folder goes there. An empty one looks as if it was made for the memory."""
+    for place, folders, _ in os.walk(project):
+        config = Path(place, ".git", "config")
+        if Path(place) != memory and config.is_file() and re.search(rf"[:/]{re.escape(name)}(\.git)?/?$", config.read_text("utf-8", "replace"), re.MULTILINE | re.IGNORECASE):
+            return True
+        folders[:] = [folder for folder in folders if folder != ".git"]
+    return False
 
 
 def connect(folder: Path, address: str) -> str:
     """Only an empty repository, or the one that already holds this folder, so that the records of two projects never meet."""
-    url, project = private_repository(folder, address)["url"], folder.parent
+    repository, project = private_repository(folder, address), folder.parent
+    url = repository["url"]
     before = {name: answer(folder, "config", name) for name in ("memory.project", "memory.address")}
     if before["memory.project"]:
         if before["memory.address"] not in ("", url):  # empty: somebody stopped it
@@ -106,7 +103,7 @@ def connect(folder: Path, address: str) -> str:
         other = Path(before["memory.project"])
         if other != project and (other / folder.name / ".git").exists():
             raise ShareError(f"{url} belongs to the project in {other.as_posix()}, and this folder is a copy of it. Delete {(folder / '.git').as_posix()}, and name another repository")
-    if url in addresses_inside(project, folder):
+    if is_of_the_project(project, folder, repository["name"]):
         raise ShareError(f"{url} is the repository of the project itself, or of one inside its folder")
     theirs = run_git(folder, "ls-remote", url).decode("utf-8").partition("\t")[0]
     if theirs and not answer(folder, "cat-file", "-t", theirs):
@@ -188,7 +185,7 @@ def secret_in(text: str) -> str:
 
 def without_value(name: str, text: str) -> str:
     """The name of a record holds its title, and the title can hold the key. Date and id come first, and they are enough to find it."""
-    found = " ".join(hit[0] for pattern in SECRETS.values() for hit in pattern.finditer(text)).lower()
+    found = " ".join(re.split(r"[\s=:|>]+", hit[0], maxsplit=1)[-1] for pattern in SECRETS.values() for hit in pattern.finditer(text)).lower()  # not the word before it, such as `password`
     words, (*folders, file) = set(re.findall(r"[\w-]{4,}", found)), name.split("/")
     record = re.match(r"\d{8}T\d{6}Z-\w{4}(?=-)", file)
     return "/".join("\u2026" if any(word in part.lower() for word in words) else part for part in (*folders, record[0] if record else file))

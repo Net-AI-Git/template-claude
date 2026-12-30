@@ -309,6 +309,14 @@ class ShareTest(unittest.TestCase):
         (self.team / "changes" / f"{W}.md").write_text(f"password: {W}")
         said = self.turn()
         self.assertEqual((said.count("holds what looks like a password"), W in said), (1, False))
+        compact = self.team / "changes" / f"{W}-again.md"
+        compact.write_text(f'{{"password":"{W}","next":"abcd"}}')
+        self.assertNotIn(W, self.turn())
+        ordinary = ("password-notes.md", "github-token-rotation.md")  # these words are no value
+        for name in ordinary:
+            (self.team / "changes" / name).write_text(f"{name[:-3]}\npassword: {W}\ntoken = {W}")
+        said = self.turn()
+        self.assertEqual([f"Not pushed: changes/{name} holds" in said for name in ordinary], [True, True], said)
         folder = self.team / "changes" / key
         folder.mkdir()
         (folder / "note.md").write_text("only in the name of the folder")
