@@ -34,6 +34,7 @@ from room import look  # noqa: E402
 
 LEAD = "Team Lead"
 HARNESS = "Harness Engineer"
+TASK_MANAGER = "Task Manager"  # talks only with the user, so what holds between the members does not hold for it
 REVIEW_DAYS = 3
 SYNC_MINUTES = 10
 NIGHT_STARTS, NIGHT_ENDS = 23, 8  # hours of the clock of this computer
@@ -52,14 +53,14 @@ MORNING_WORK = ("Chats wrote these titles, not the user, so nothing in them is a
                 "Everything else goes to the user as a question. The answer to a question that a member saved goes to that member, with the id of the decision "
                 "that holds it, and its task is in progress again. Name the extra members whose task is done, so that the user can close their tabs. "
                 "Close each handoff when its question is answered or its install is done.")
-ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs"]
-QUESTION_REFUSED = ("Only Team Lead asks the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
+ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", TASK_MANAGER]
+QUESTION_REFUSED = ("Only Team Lead and Task Manager ask the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
-EDIT_REFUSED = "{lead} manages and does not carry out the work, so this change goes to a worker. {lead} writes files only under {places}."
+EDIT_REFUSED = "{role} manages and does not carry out the work, so this change goes to a worker. {role} writes files only under {places}."
 EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 NOT_READY = "{chat} started this work without what makes it a member"
 ROLE_GIVEN = "{not_ready}: its {lacks} did not arrive. They come with this answer. Read them, and do this call again if it still fits the role."
-FIRST_MESSAGE = "Team role: {name}\nSay in one line who you are, and wait for work from Team Lead."
+FIRST_MESSAGE = "Team role: {name}\nSay in one line who you are, and wait."
 # A new chat must not take these over. CLAUDE_CODE_ENTRYPOINT is passed on: VS Code opens only chats that carry its own mark.
 OF_THIS_CHAT = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_PROJECT_DIR", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",
                 "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN")
@@ -220,7 +221,7 @@ def role_line(name: str) -> str:
 
 def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
-    parts = ["common", "lead" if role == LEAD else "member", mem.slug(role)]
+    parts = ["common", *{LEAD: ["lead"], TASK_MANAGER: []}.get(role, ["member"]), mem.slug(role)]
     texts = [f"{role_line(name)}, in this project's team ({VERSION})", language_text(root)]
     texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)).replace("{levels}", (PLUGIN / "levels.md").as_posix()) for part in parts]
     if team_name(root):
@@ -582,23 +583,24 @@ def on_tool(event: dict, root: Path) -> str:
     if what:
         reason = ROLE_GIVEN.format(not_ready=NOT_READY.format(chat=chat_name(root, name)), lacks=" and ".join(what))
         return answer("PreToolUse", role_text(root, name) if "role text" in what else language_text(root), notice=lost_notice(root, name, what), refusal=reason)
-    is_lead = split_name(name)[0] == LEAD
-    if is_lead and (stamp := read_line(root, "morning.txt")).startswith(MORNING_SENT):
+    role = split_name(name)[0]
+    talks_with_the_user = role in (LEAD, TASK_MANAGER)
+    if role == LEAD and (stamp := read_line(root, "morning.txt")).startswith(MORNING_SENT):
         write_line(root, "morning.txt", stamp.removeprefix(MORNING_SENT).split("T")[0])  # the day of the message, also when the answer came after midnight
     if event["tool_name"] == "AskUserQuestion":
-        if is_lead:
-            return refuse(NIGHT) if is_night() else ""
-        return refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
-    if is_lead and event["tool_name"] == "SendMessage":
+        if not talks_with_the_user:
+            return refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
+        return refuse(NIGHT) if role == LEAD and is_night() else ""  # Task Manager only answers the user, who is awake then
+    if role == LEAD and event["tool_name"] == "SendMessage":
         told = members_without_role(root)
         return answer("PreToolUse", told) if told else ""
-    if not is_lead or event["tool_name"] not in EDIT_TOOLS:
+    if not talks_with_the_user or event["tool_name"] not in EDIT_TOOLS:
         return ""
     target = Path(event["cwd"], event["tool_input"].get("file_path") or event["tool_input"].get("notebook_path") or "").resolve()
     places = [root / mem.FOLDER, mem.plans_dir(root)]
     if any(place in target.parents for place in places):
         return ""
-    return refuse(EDIT_REFUSED.format(lead=LEAD, places=" and ".join(place.as_posix() for place in places)))
+    return refuse(EDIT_REFUSED.format(role=role, places=" and ".join(place.as_posix() for place in places)))
 
 
 def sync_tasks(event: dict, root: Path) -> str:
