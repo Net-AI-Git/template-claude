@@ -248,6 +248,27 @@ pause, time.sleep = time.sleep, write""")
                     kept = [path.read_text() for path in (self.project / "tests" / "tmp" / "55").rglob("MEMORY.md")]
                     self.assertEqual(set(writes) - {expected}, set(kept) & set(writes) - {expected})
 
+    @unittest.skipIf(os.name == "nt", "a link needs extra rights on Windows")
+    def test_the_move_takes_no_link(self):
+        old, outside = self.old_project(), self.base / "outside"
+        outside.mkdir()
+        (outside / "private.md").write_text("not of this project")
+        (old / "changes" / "file.md").symlink_to(outside / "private.md")
+        (old / "auto" / "folder").symlink_to(outside)
+        (old / ".gitignore").unlink()
+        said = self.mem("move")
+        self.assertEqual([said.count(f"/{name}") for name in ("changes/file.md", "auto/folder")], [1, 1], said)
+        self.assertNotIn(b"not of this project", self.files(self.project / "_team").values())
+        self.assertEqual((self.project / "_team" / ".gitignore").read_text(), "*\n")
+        for link in (old, self.project / "tests" / "tmp" / "55" / "_memory-1-unfinished"):
+            link.symlink_to(outside)
+            before = self.files(self.project / "_team")
+            self.assertIn(link.as_posix(), self.mem("move", fails=True))
+            self.assertEqual(self.files(self.project / "_team"), before)
+            link.unlink()
+        (self.project / "tests" / "tmp" / "55" / "-unfinished").mkdir()
+        self.assertIn("nothing to do", self.mem("move"))
+
     def test_a_move_that_broke_off_goes_on(self):
         old, new = self.old_project(), self.project / "_team"
         (new / "decisions").mkdir(parents=True)

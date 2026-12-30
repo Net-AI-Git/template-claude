@@ -879,7 +879,11 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
     that counts wins, and the other version stays in the folder that is put away, or is copied there, and is named."""
     import shutil  # slow to load, and every hook starts a new process
     aside = target.parent / MOVED_AWAY / f"{target.name}-{now():%Y%m%dT%H%M%S%fZ}"
-    for old in sorted(path for path in source.rglob("*") if path.is_file()):
+    for old in sorted(path for path in source.rglob("*") if path.is_symlink() or path.is_file()):
+        if old.is_symlink():  # it can lead out of the project
+            if source.name.endswith(UNFINISHED):
+                print(f"A link was left out: {old.as_posix().replace(UNFINISHED, '')}")
+            continue
         new = target / (to_new if target.name == NEW_FOLDER else to_old)(old.relative_to(source), team)
         if old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
             continue
@@ -930,7 +934,9 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     away. What was written up to then, or by a hook that was still running, is taken over afterwards. So it can be run again after it broke off."""
     source, target = (root / NEW_FOLDER, root / OLD_FOLDER) if options.back else (root / OLD_FOLDER, root / NEW_FOLDER)
     require_memory(root)
-    broken_off = sorted((root / MOVED_AWAY).glob(f"*{UNFINISHED}"))
+    broken_off = [folder for name in (NEW_FOLDER, OLD_FOLDER) for folder in sorted((root / MOVED_AWAY).glob(f"{name}-*{UNFINISHED}"))]
+    if any(folder.is_symlink() for folder in (source, *broken_off)):
+        raise MemError(f"nothing was moved, because one of these is a link and can lead out of the project: {', '.join(folder.as_posix() for folder in (source, *broken_off))}")
     if not source.is_dir() and not broken_off:
         print(f"nothing to do: the memory is in {memory_folder(root).as_posix()}")
         return
@@ -960,6 +966,7 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     if source.is_dir():
         away = put_away(source, root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%S%fZ}{UNFINISHED}")
         finish_move(away, target, team, copied)
+    write_once(target / ".gitignore", "*\n")
     count = sum(path.is_file() for path in target.rglob("*"))
     print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before. The other direction: {MEM_COMMAND} move{'' if options.back else ' --back'}")
     if read_settings(root, "settings.local.json").get("autoMemoryDirectory"):
