@@ -1,4 +1,4 @@
-"""Runs the memory component as a chat would, in throwaway projects with a throwaway home folder. Run: python checks/test_memory.py [check names]
+"""Runs the memory component as a chat would, in throwaway projects with a throwaway home folder. Run: python tests/harness/test_memory.py [check names]
 CHECK_PYTHON names another interpreter to run the component with."""
 import json
 import os
@@ -15,7 +15,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # a file left in the component fails the check that reads all of it
-COMPONENT = Path(__file__).resolve().parent.parent / "skills" / "memory"
+HARNESS = Path(os.environ.get("HARNESS") or Path(__file__).resolve().parents[2] / ".claude").resolve()  # the installed one, or the worktree that is named
+COMPONENT = HARNESS / "skills" / "memory"
 MEM = COMPONENT / "bin" / "mem.py"
 PYTHON = os.environ.get("CHECK_PYTHON", sys.executable)
 OWN = Path("_team", "teams", {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux"))  # of a team without a name
@@ -821,7 +822,7 @@ def main(case) -> int:
         for _, trace in result.failures + result.errors:
             print(f"FAILED {name}\n{trace}")
     failed = sum(not result.wasSuccessful() for result in results)
-    print(f"{len(results) - failed} of {len(results)} checks passed")
+    print(f"{len(results) - failed} of {len(results)} checks passed for {HARNESS.as_posix()}")
     return 1 if failed else 0
 
 

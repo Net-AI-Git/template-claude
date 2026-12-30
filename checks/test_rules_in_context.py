@@ -1,5 +1,5 @@
 """When a rule counts as read, so that a write under it goes through. In a throwaway project, with the hooks as settings.json registers them.
-Run: python checks/test_rules_in_context.py [check names]"""
+Run: python tests/harness/test_rules_in_context.py [check names]"""
 import atexit
 import json
 import os
@@ -11,9 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_memory import main
+from test_memory import HARNESS, main
 
-HARNESS = Path(__file__).resolve().parent.parent
 LAB = Path(tempfile.mkdtemp(prefix="rules check ")).resolve()
 PROJECT = LAB / "project"
 RULES = PROJECT / ".claude" / "rules"

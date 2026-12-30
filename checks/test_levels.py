@@ -1,17 +1,15 @@
-"""The table of levels of thinking has a row for every role and agent, and they run at its level. Run: python checks/test_levels.py [check names]"""
+"""The table of levels of thinking has a row for every role and agent, and they run at its level. Run: python tests/harness/test_levels.py [check names]"""
 import importlib.util
 import os
 import re
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
-from test_memory import PYTHON, main
+from test_memory import HARNESS, PYTHON, main
 from test_team import ROLES, TEAM, TeamTest
 
-HARNESS = Path(__file__).resolve().parent.parent
 TABLE = (TEAM / "levels.md").read_text(encoding="utf-8")
 LEVELS = "low|medium|high|xhigh"
 

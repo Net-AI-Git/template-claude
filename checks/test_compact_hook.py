@@ -1,4 +1,4 @@
-"""Runs what settings.json runs before a compact, in throwaway projects. Run: python checks/test_compact_hook.py [check names]"""
+"""Runs what settings.json runs before a compact, in throwaway projects. Run: python tests/harness/test_compact_hook.py [check names]"""
 import json
 import os
 import shutil
@@ -8,9 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_memory import main
+from test_memory import HARNESS, main
 
-HARNESS = Path(__file__).resolve().parent.parent
 COMMANDS = [hook["command"] for group in json.loads((HARNESS / "settings.json").read_text(encoding="utf-8"))["hooks"].get("PreCompact", []) for hook in group["hooks"]]
 LONG_AGO = 1_000_000_000
 

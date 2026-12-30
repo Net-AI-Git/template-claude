@@ -1,4 +1,4 @@
-"""Which files the review at the end of a turn looks at, in a throwaway project with worktrees. No reviewer is started. Run: python checks/test_rules_review.py [check names]"""
+"""Which files the review at the end of a turn looks at, in a throwaway project with worktrees. No reviewer is started. Run: python tests/harness/test_rules_review.py [check names]"""
 import atexit
 import contextlib
 import importlib.util
@@ -12,9 +12,8 @@ import threading
 import unittest
 from pathlib import Path
 
-from test_memory import main
+from test_memory import HARNESS, main
 
-HARNESS = Path(__file__).resolve().parent.parent
 LAB = Path(tempfile.mkdtemp(prefix="review check ")).resolve()
 PROJECT = LAB / "project"
 TREES = PROJECT / ".claude" / "worktrees"

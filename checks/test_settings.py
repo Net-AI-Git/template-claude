@@ -1,12 +1,11 @@
-"""Checks what settings.json allows without a question. Run: python checks/test_settings.py [check names]"""
+"""Checks what settings.json allows without a question. Run: python tests/harness/test_settings.py [check names]"""
 import json
 import sys
 import unittest
-from pathlib import Path
 
-from test_memory import main
+from test_memory import HARNESS, main
 
-PERMISSIONS = json.loads((Path(__file__).resolve().parent.parent / "settings.json").read_text(encoding="utf-8"))["permissions"]
+PERMISSIONS = json.loads((HARNESS / "settings.json").read_text(encoding="utf-8"))["permissions"]
 
 
 class SettingsTest(unittest.TestCase):

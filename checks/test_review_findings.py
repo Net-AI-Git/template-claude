@@ -1,5 +1,5 @@
 """How a reviewer of the rule review is started, and how its findings go back to the chat. No real reviewer is started.
-Run: python checks/test_review_findings.py"""
+Run: python tests/harness/test_review_findings.py"""
 import importlib.util
 import json
 import os
@@ -8,12 +8,11 @@ import subprocess
 import sys
 import unittest
 from unittest import mock
-from pathlib import Path
 
-from test_memory import main
+from test_memory import HARNESS, main
 
 os.environ["RULES_REVIEW_RUNNING"] = "1"  # keeps the script from reading a hook event on import
-SCRIPT = Path(__file__).resolve().parent.parent / "hooks" / "rules_review.py"
+SCRIPT = HARNESS / "hooks" / "rules_review.py"
 FINDING = json.dumps([{"line": 1, "section": "Forbidden", "quote": "VALUE = 2", "question": "Is this allowed?"}])
 
 

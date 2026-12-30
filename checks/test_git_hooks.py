@@ -1,4 +1,4 @@
-"""Runs real git commands against a throwaway server, as a chat and as the user's own terminal. Run: python checks/test_git_hooks.py [check names]"""
+"""Runs real git commands against a throwaway server, as a chat and as the user's own terminal. Run: python tests/harness/test_git_hooks.py [check names]"""
 import json
 import os
 import shutil
@@ -8,9 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_memory import main
+from test_memory import HARNESS, main
 
-HARNESS = Path(__file__).resolve().parent.parent
 SETTINGS = json.loads((HARNESS / "settings.json").read_text(encoding="utf-8"))
 SHELLS = {"bash": [shutil.which("bash"), "-c"], **({"powershell": ["powershell.exe", "-NoProfile", "-Command"]} if os.name == "nt" else {})}
 COMMIT = "git commit -q --allow-empty"
@@ -140,6 +139,21 @@ class GitHooksTest(unittest.TestCase):
         self.env["CLAUDE_PROJECT_DIR"] = str(self.tree)
         self.install()
         self.refused("it goes straight into main", "git push origin HEAD:main")
+
+    def test_scratch_files_have_their_folder_and_are_never_committed(self):
+        scratch, harness = (self.project / "tests" / name for name in ("tmp", "harness"))
+        self.env["CLAUDE_PROJECT_DIR"] = str(self.project)
+        self.install()
+        self.assertTrue(scratch.is_dir())
+        self.assertFalse(harness.exists(), "nobody has the tests of the harness before they are copied")
+        for folder in (scratch / "7", harness, self.project / "tests" / "of_a_service"):
+            folder.mkdir()
+            (folder / "test_x.py").write_text("x = 1\n")
+        self.install()
+        self.assertEqual(self.git(self.project, "status", "--porcelain", "--untracked-files=all", "tests"), "?? tests/of_a_service/test_x.py")
+        shutil.rmtree(scratch)
+        self.install()
+        self.assertTrue((scratch / ".gitignore").is_file())
 
     def test_the_scripts_keep_their_line_endings_on_windows(self):
         for path in (HARNESS / "hooks" / "git").iterdir():

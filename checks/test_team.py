@@ -1,4 +1,4 @@
-"""Runs the team component as a chat would, in throwaway projects. Run: python checks/test_team.py [check names]
+"""Runs the team component as a chat would, in throwaway projects. Run: python tests/harness/test_team.py [check names]
 CHECK_PYTHON names another interpreter to run the component with."""
 import ctypes
 import importlib.util
@@ -15,11 +15,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from test_memory import OWN, PYTHON, MemoryTest, main
+from test_memory import HARNESS, OWN, PYTHON, MemoryTest, main
 
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
-TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
+TEAM = HARNESS / "skills" / "team"
 ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", "Task Manager"]
 ISSUE = "https://github.com/owner/project/issues/7"
 

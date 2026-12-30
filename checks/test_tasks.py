@@ -1,4 +1,4 @@
-"""Runs the tasks of the memory component against a stand-in for GitHub, in throwaway projects. Run: python checks/test_tasks.py [check names]
+"""Runs the tasks of the memory component against a stand-in for GitHub, in throwaway projects. Run: python tests/harness/test_tasks.py [check names]
 Everything runs in this process. No check starts gh or reaches a network."""
 import importlib.util
 import json

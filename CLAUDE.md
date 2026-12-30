@@ -30,13 +30,17 @@ still match.
 | Postman collections | `postman/` |
 | Evaluation sets | `evaluations/` |
 | Experimentation notebooks | `notebooks/` |
-| Scratch files (throwaway, flat) | `tests/tmp/` |
+| Scratch files, one folder for each task | `tests/tmp/<number of the Issue>/` |
+| The tests of `.claude/`, in no repository | `tests/harness/` |
 | Cross-cutting operational guides | `docs/` |
 
 A service root never grows its own `docs/`, `plans/`, `postman/`, `evaluations/`,
 `notebooks/`, `scripts/`, or `tests/tmp/`.
 When a skill or rule asks for "the plan", it means the one under the shared
 root, named after the feature — not a per-service copy.
+
+Every temporary file of a task goes into its folder in `tests/tmp/`: scripts, intermediate results, outputs. This replaces the
+scratchpad directory of the session. The folder is deleted when the task is closed.
 
 ## The ruleset is law
 
