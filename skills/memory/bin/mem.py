@@ -214,9 +214,13 @@ def is_linked(record: dict, links: list) -> bool:
     return any(link == record.get("id") or record.get("id", "").endswith(f"-{link}") for link in links)
 
 
+def links_of(record: dict, kind: str) -> list:
+    return record.get(LINKS.get(kind, ""), "").replace(",", " ").split()
+
+
 def active(memory: Path, kind: str) -> list:
     found = records(memory, kind)
-    links = [record[LINKS[kind]] for record in found if record.get(LINKS.get(kind, ""))]
+    links = [link for record in found for link in links_of(record, kind)]
     return [record for record in found if not is_linked(record, links) and not is_closing_note(record)]
 
 
@@ -236,13 +240,14 @@ def new_record(memory: Path, options: "argparse.Namespace", body: str) -> Path:
     if kind == "decision" and not options.by:
         raise MemError("a decision needs --by: who decided it (user, or the agent's name)")
     link_name = LINKS.get(kind, "")
-    link = getattr(options, link_name, None) if link_name else None
-    if link and not any(is_linked(record, [link]) for record in records(memory, kind)):
-        raise MemError(f"no {kind} with the id {link}")
+    links = getattr(options, link_name, None) or []
+    for link in links:
+        if not any(is_linked(record, [link]) for record in records(memory, kind)):
+            raise MemError(f"no {kind} with the id {link}")
     created = now()
     while True:
         record_id = f"{created:%Y%m%dT%H%M%SZ}-{random_part()}"
-        fields = {"type": kind, "id": record_id, "by": options.by, "to": options.to, link_name: link,
+        fields = {"type": kind, "id": record_id, "by": options.by, "to": options.to, link_name: ", ".join(links),
                   "chat": os.environ.get("CLAUDE_CODE_SESSION_ID", "")}
         path = memory / KINDS[kind] / f"{record_id}-{slug(options.title)}.md"
         if write_once(path, with_header({key: value for key, value in fields.items() if key}, f"# {' '.join(options.title.split())}\n{body.strip()}")):
@@ -1000,8 +1005,8 @@ def command_check(root: Path, options: "argparse.Namespace") -> None:
     for kind in KINDS:
         found = records(memory, kind)
         problems += [f"{item['path'].as_posix()}: no readable header" for item in found if not item.get("id")]
-        problems += [f"{item['path'].as_posix()}: points to a missing {kind}, {item[LINKS[kind]]}" for item in found
-                     if item.get(LINKS.get(kind, "")) and not any(is_linked(other, [item[LINKS[kind]]]) for other in found)]
+        problems += [f"{item['path'].as_posix()}: points to a missing {kind}, {link}" for item in found
+                     for link in links_of(item, kind) if not any(is_linked(other, [link]) for other in found)]
     index = own_folder(root) / "auto" / "MEMORY.md"
     if index.is_file():
         size, count = index.stat().st_size, len(index.read_text(encoding="utf-8").splitlines())
@@ -1023,8 +1028,8 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     new.add_argument("title")
     new.add_argument("--by", help="who decided or did it")
     new.add_argument("--to", help="who continues from a handoff")
-    new.add_argument("--replaces", help="id of the decision this one replaces")
-    new.add_argument("--closes", help="id of the handoff this one closes; without --to, the work is finished")
+    new.add_argument("--replaces", action="append", help="id of the decision this one replaces; may be given more than once")
+    new.add_argument("--closes", action="append", help="id of the handoff this one closes; without --to, the work is finished; may be given more than once")
     new.add_argument("--follows", action="append", help="the task this one continues; may be given more than once")
     task_name = "its file name, the start of it, its title, or its Issue number"
     state = commands.add_parser("state", help="change the state of a task")
