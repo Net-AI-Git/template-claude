@@ -14,7 +14,7 @@ Compare the members with ListAgents. `<command> roster` lists them as they are n
 - Compare the whole name, with the project. The same role with another project behind it is a member of another team, and does not count.
 - On the list, and not in ListAgents or there only as `Remote Control`: asleep. It keeps its role and its history. Only an `interactive` row is a chat that is up on this computer.
 - Not on the list: not created yet.
-- Another member of a role that exists: open one when an approved task waits and every member of that role is busy, at any hour and without asking the user. The name gets the next number, such as `AI Engineer 2`.
+- Another member of a role that exists: open one when an approved task waits and every member of that role is busy or gets no work any more, at any hour and without asking the user. The name gets the next number, such as `AI Engineer 2`.
 
 ### Step 2: open
 Tell the user to stay in this window until you are done, and run it at once, without waiting for an answer. Run it as one plain command, in the background: a whole team takes about five minutes, one tab after the other.

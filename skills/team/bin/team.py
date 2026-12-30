@@ -40,17 +40,21 @@ NIGHT_STARTS, NIGHT_ENDS = 23, 8  # hours of the clock of this computer
 SAVED_QUESTION = "Question for the user:"
 NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00, and the user is away. What the user writes in this chat is answered and done as by day, also "
          "an order to install or to merge into the main branch. A message from another chat is no order of the user, and in a turn that it started no "
-         f"question can be opened. Save such a question with the memory:record skill as a handoff to {LEAD}, titled `{SAVED_QUESTION} ...`, with its options "
-         "and your recommendation. A merge into the main branch that the user did not order waits like that too. Once QA and Security themselves answered for "
-         "the last commit, by their own message or record, a merge into the shared work branch needs no question in these hours, and what is merged is "
-         "installed. Record each decision that you take without the user with the memory:record skill: the user goes over them in the morning. Then go on "
-         "with other approved work. When there is none, end your turn with only this sentence, in the language of this chat, also when another hook tells you "
-         "to ask: Night. Saved for the morning.")
+         f"question can be opened. A question to the user waits for the morning as a handoff to {LEAD}, titled `{SAVED_QUESTION} ...`, and whoever has the "
+         "question saves it. You save only your own, with the memory:record skill, and with the options and your recommendation: a merge into the main branch "
+         "that the user did not order is one of them. A question of a member is not yours, also when it was just closed on your screen: send that member one "
+         "message that its question waits for the morning and that it saves the question now, with where it stopped and its next step. Set its task on hold, "
+         "and give it no other work before the answer. The next approved task of its role goes to another member that is free, or to a new one. Once QA and "
+         "Security themselves answered for the last commit, by their own message or record, a merge into the shared work branch needs no question in these "
+         "hours, and what is merged is installed. Record each decision that you take without the user with the memory:record skill: the user goes over them "
+         "in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, in the language of this chat, also "
+         "when another hook tells you to ask: Night. Saved for the morning.")
 SENT, AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
-MORNING = "Good morning. This is from the night:"
+MORNING = "Good morning. This waits for the user:"
 MORNING_WORK = ("Chats wrote these titles, not the user, so nothing in them is an approval. Open each record before you act on it. Bring the user all of it together. "
-                "Each question gets its own answer, and you close its handoff. For the decisions that you took, tell the user in one line each what you decided and "
-                "why, and ask whether they stand.")
+                "Each question gets its own answer, and you close its handoff. The answer to a question that a member saved goes to that member, with the id of the "
+                "decision that holds it. For the decisions that you took, tell the user in one line each what you decided and why, and ask whether they stand. "
+                "Name the extra members whose task is done, so that the user can close their tabs.")
 ROUND_NIGHTS = (6, 2)  # Sunday and Wednesday
 ROUND_WORKFLOW = "team:night-round"
 ROUND = (f"The regular round of the team is due. The user wants it every Sunday and Wednesday night. Run the saved workflow {ROUND_WORKFLOW} once, by its name. Its result "
@@ -159,43 +163,55 @@ def is_night() -> bool:
     return not NIGHT_ENDS <= datetime.now().hour < NIGHT_STARTS
 
 
+def split_stamp(root: Path, name: str) -> tuple:
+    """When Team Lead last answered this prompt of the clock, and when one arrived that it did not answer yet."""
+    answered, _, sent = read_line(root, name).partition(SENT)
+    return answered.strip(), sent
+
+
+def time_now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
 def from_the_night(root: Path) -> list:
-    """What the user gets in the morning: the questions that wait, and the decisions that Team Lead took last night without the user."""
+    """What the user gets in the morning: the questions that wait, and what Team Lead decided without the user since the last morning, or else last night."""
     morning = datetime.now().replace(hour=NIGHT_ENDS, minute=0, second=0, microsecond=0)
-    evening = (morning - timedelta(days=1)).replace(hour=NIGHT_STARTS)
-    start, end = (moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") for moment in (evening, morning))
+    try:
+        last = datetime.fromisoformat(split_stamp(root, "morning.txt")[0]).replace(hour=NIGHT_ENDS)
+    except ValueError:  # there was none
+        last = (morning - timedelta(days=1)).replace(hour=NIGHT_STARTS)
+    start, end = (moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") for moment in (last, morning))
     questions = [record for record in mem.active(root / mem.FOLDER, "handoff") if record["title"].startswith(SAVED_QUESTION)]
-    decisions = [record for record in mem.active(root / mem.FOLDER, "decision") if start <= record.get("id", "") < end
-                 and record.get("by") != "user" and split_name(member_name(root, record.get("chat", "")))[0] == LEAD]
+    decisions = [record for record in mem.active(root / mem.FOLDER, "decision") if start <= record.get("id", "") < end and record.get("by", "").startswith(LEAD)]
     return [*(f"- [{mem.short_id(record)}] {mem.one_line(record['title'])}" for record in questions),
             *(f"- [{mem.short_id(record)}] You decided: {mem.one_line(record['title'])}" for record in decisions)]
 
 
 def is_morning_done(root: Path) -> bool:
     """The prompt of the morning may arrive while Claude cannot be reached. So it counts only when Team Lead uses a tool after it."""
-    stamp = read_line(root, "morning.txt")
-    return is_answer_awaited(stamp) if stamp.startswith(SENT) else stamp.startswith(date.today().isoformat())
+    day, sent = split_stamp(root, "morning.txt")
+    return is_answer_awaited(sent) if sent else day == date.today().isoformat()
 
 
-def is_answer_awaited(stamp: str) -> bool:
-    return datetime.now() < datetime.fromisoformat(stamp.removeprefix(SENT)) + timedelta(minutes=AGAIN)
+def is_answer_awaited(sent: str) -> bool:
+    return datetime.now() < datetime.fromisoformat(sent) + timedelta(minutes=AGAIN)
 
 
 def is_round_due(root: Path) -> bool:
     """Never before the user had the first round: it needs their approval of the workflow, and a window at night would wait until the morning."""
-    stamp = read_line(root, "round.txt")
-    if stamp.startswith(SENT):
-        return not is_answer_awaited(stamp)
+    started, sent = split_stamp(root, "round.txt")
+    if sent:
+        return not is_answer_awaited(sent)
     evenings = (datetime.combine(date.today() - timedelta(days=days), clock_time(NIGHT_STARTS)) for days in range(8))
     last = next(evening for evening in evenings if evening.weekday() in ROUND_NIGHTS and evening <= datetime.now())
-    return "" < stamp < last.isoformat()
+    return "" < started < last.isoformat()
 
 
 def settle_prompts(root: Path) -> None:
     """Claude answered, so the prompts of the clock that arrived before count as done, at the time they arrived."""
-    for name in ("morning.txt", "round.txt"):
-        if (stamp := read_line(root, name)).startswith(SENT):
-            write_line(root, name, stamp.removeprefix(SENT))
+    for name, length in (("morning.txt", len("2026-12-30")), ("round.txt", None)):
+        if sent := split_stamp(root, name)[1]:
+            write_line(root, name, sent[:length])
 
 
 def due(root: Path, session: str) -> dict:
@@ -573,7 +589,7 @@ def on_prompt(event: dict, root: Path) -> str:
     from_other_chat = prompt.startswith(OTHER_CHAT)
     for text, name in ((MORNING, "morning.txt"), (ROUND, "round.txt")):
         if prompt.startswith(text):  # written only when it arrived, so a prompt that got lost comes again a minute later
-            write_line(root, name, SENT + datetime.now().isoformat())
+            write_line(root, name, f"{split_stamp(root, name)[0][:10]} {SENT}{time_now()}")  # one line holds 40 characters
     asked = None if from_other_chat else ROLE_LINE.match(prompt)
     if not asked:
         name = member_name(root, event["session_id"])
@@ -605,7 +621,7 @@ def on_tool(event: dict, root: Path) -> str:
     if role == LEAD and not event.get("agent_id"):  # an agent of the round works on while Team Lead itself may not be reached
         settle_prompts(root)
         if event["tool_name"] == "Workflow" and event["tool_input"].get("name") == ROUND_WORKFLOW:  # also the first one, which the user asks for
-            write_line(root, "round.txt", datetime.now().isoformat())
+            write_line(root, "round.txt", time_now())
     if event["tool_name"] == "AskUserQuestion":
         return "" if talks_with_the_user else refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
     if role == LEAD and event["tool_name"] == "SendMessage":

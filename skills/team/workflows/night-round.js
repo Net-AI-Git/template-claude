@@ -21,7 +21,7 @@ Then go over every decision since the last round. Compare it with the files in \
   {
     title: 'Harness',
     options: { effort: 'high' }, // the row of Harness Engineer in levels.md
-    work: done => `Read \`.claude/skills/team/roles/harness-engineer.md\`. You work by it, and you do its harness review.
+    work: done => `Do the harness review in \`.claude/skills/team/harness-review.md\`. You work by \`.claude/skills/team/roles/harness-engineer.md\`. Read both first.
 
 ${done.Memory ? `The step before you found these decisions that the harness does not follow yet: ${JSON.stringify(done.Memory.decisions)}` : 'The step before you, which looks for the decisions that the harness does not follow yet, failed and gave no result.'}`,
   },
