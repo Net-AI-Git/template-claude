@@ -15,7 +15,7 @@ After an update from a version before 0.3.7, Team Lead sends each open member on
 
 Every chat is named by its role and the folder of the project, such as `QA (my-project)`, so that two projects on one computer can each have a team. A member that you rename gets this name back with its next message. Any chat on this computer can send Team Lead a message by its name, `Team Lead (my-project)`, such as a new task.
 
-Do not copy `_memory/` or the plans folder. They belong to the project they were made in.
+Do not copy `_team/` or the plans folder. They belong to the project they were made in.
 
 ## Tasks and GitHub
 While you work with Team Lead, its chat brings the tasks and the GitHub Issues of the project in line, in the background and at most every 10 minutes. What changed reaches Team Lead with your next message. **The first sync opens an Issue for every open task in the plans folder.** The README of `memory` says how a sync works.
@@ -37,7 +37,7 @@ Harness Engineer keeps up with Claude Code: it reads the official documentation,
 | Only Team Lead and Task Manager can open a question window | Results and questions go to Team Lead |
 | A Stop hook that sends every chat to the question window is not followed in the chat of any other member. Not on an account of an organization, see the known limits | An approval that the user gave Team Lead counts for every member, with the id of its record |
 | At night Team Lead can open a question window only in answer to you, and one that is open at 23:00 is closed | At night nothing goes into the main branch without your order, and Team Lead records what it decides without you |
-| Team Lead and Task Manager cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
+| Team Lead and Task Manager cannot edit files outside `_team/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
 | A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level in every brief, and a member moves one level by itself |
@@ -53,12 +53,12 @@ The component never changes permissions. Without a rule in the project's setting
 | `hooks/` | What runs when. `register.js` is the part about the question window, `clock.js` looks once a minute at what is due, `level.js` is the part about the level of thinking, and `claude plugin test <this folder>` checks all three |
 | `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `morning.txt`: the last morning on which Team Lead got what is from the night. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
+| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `morning.txt`: the last morning on which Team Lead got what is from the night. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, and `team language <language>` changes the language of the chats.
 
 ## Remove it
-Delete this folder, and `_memory/team/`. Memory goes on without it. The chats stay, as ordinary chats.
+Delete this folder, and `_team/teams/<team>/team/`. Memory goes on without it. The chats stay, as ordinary chats.
 
 ## Known limits
 - Two projects whose folders have the same name also have the same chat names, and their messages can still reach the wrong team.
