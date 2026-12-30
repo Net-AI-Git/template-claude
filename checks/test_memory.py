@@ -1,5 +1,9 @@
 """Runs the memory component as a chat would, in throwaway projects with a throwaway home folder. Run: python checks/test_memory.py [check names]
 CHECK_PYTHON names another interpreter to run the component with."""
+import argparse
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import re
@@ -145,6 +149,35 @@ class MemoryTest(unittest.TestCase):
         self.assertEqual(set(names) - {path.name for path in (new / "decisions").iterdir()}, set())
         self.assertEqual(sum(1 for number in late if (new / "changes" / f"late-{number}.md").is_file()), 5)
         self.assertEqual((new / "teams" / "linux" / "local" / "chats" / "slow.md").read_text(), "answer 4")
+
+    def test_a_file_written_after_the_switch_is_never_only_in_the_folder_from_before(self):
+        spec = importlib.util.spec_from_file_location("mem_of_the_move", MEM)
+        mem = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mem)
+        old, new, rename = self.old_project(), self.project / "_team", Path.rename
+
+        def write(name):
+            (old / "changes" / name).write_text("written by a hook that started before the switch")
+
+        def write_and_rename(source, target):
+            write("just-before-the-rename.md")
+            return rename(source, target)
+
+        def rename_and_break_off(source, target):
+            rename(source, target)
+            raise KeyboardInterrupt
+
+        def move(renamed, meanwhile):
+            with mock.patch.object(Path, "rename", renamed), mock.patch.object(mem.time, "sleep", meanwhile), contextlib.redirect_stdout(io.StringIO()):
+                mem.command_move(self.project, argparse.Namespace(back=False))
+
+        with self.assertRaises(KeyboardInterrupt):
+            move(rename_and_break_off, lambda seconds: write("while-it-waits.md"))
+        self.assertTrue((new / "changes" / "while-it-waits.md").is_file(), "nothing is left to do for a second run")
+        shutil.rmtree(self.project / "tests" / "tmp" / "55")  # its name holds the second, and here both moves run in the same one
+        (old / "changes").mkdir(parents=True)
+        move(write_and_rename, lambda seconds: None)
+        self.assertTrue((new / "changes" / "just-before-the-rename.md").is_file())
 
     def test_a_move_that_broke_off_goes_on(self):
         old, new = self.old_project(), self.project / "_team"

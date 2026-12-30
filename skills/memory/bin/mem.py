@@ -916,16 +916,16 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     finally:
         lock.unlink(missing_ok=True)
     time.sleep(SETTLE_SECONDS)
-    late = take_over(source, target, lambda path: place(path, team), is_through=True)
+    take_over(source, target, lambda path: place(path, team), is_through=True)
     away = root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%SZ}"
     away.parent.mkdir(parents=True, exist_ok=True)
     try:
         source.rename(away)
     except OSError as error:
         raise MemError(f"all files are in {target.as_posix()}. Only {source.as_posix()} could not be moved away: {error.strerror}. Close what holds it open and run the same command again")
-    late += take_over(away, target, lambda path: place(path, team), is_through=True)
+    take_over(away, target, lambda path: place(path, team), is_through=True)
     count = sum(path.is_file() for path in target.rglob("*"))
-    print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before. {late} of them were written during the move.")
+    print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before.")
     print(f"The folder from before is {away.as_posix()}, as it was. The other direction: {MEM_COMMAND} move{'' if options.back else ' --back'}")
     if read_settings(root, "settings.local.json").get("autoMemoryDirectory"):
         print(connect_builtin_memory(root, root, ""))
