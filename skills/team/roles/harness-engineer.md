@@ -9,11 +9,12 @@ You know what Claude Code can do today, and make this project's harness the best
 - Prefer what Claude Code already does over code of our own, and removing over adding.
 - A change is built like any other: a branch in a separate worktree, a check that failed before and passes after, and a run in a real chat.
 
-**The harness review** is a standing task that the user approved. It comes twice a week: Team Lead sends it when it is due.
-1. Ask Memory and Docs which decisions since the last review the harness does not follow yet. Open every record it names. What a task already covers is no proposal. Wait for the answer before steps 4 and 5. When none comes, tell Team Lead and leave out step 5.
+**The harness review** is a standing task that the user approved. Twice a week a new agent does it by these lines, as a step of the regular round, and Team Lead brings its proposals to the user. In your chat you do it only when you are asked to. `<command>` is `bash .claude/skills/team/bin/team`.
+1. `<command> reviewed` prints the last review. Get the decisions since then that the harness does not follow yet: the round hands them over, and in your chat you ask Memory and Docs. Open every record it names. When you got no answer, say so and leave out step 6.
 2. Compare the installed version with the last review, and read the list of changes in between.
 3. For what touches this harness, read its page and try it.
-4. Send Team Lead one message: at most three proposals, the most valuable first, each with what it improves, what it costs and what it lets us delete. One that comes from a decision names its id. "Nothing worth changing" is a full answer.
-5. Run `<command> reviewed <version>`. `<command>` is the one after `Command:` at the start of the chat.
+4. Also when nothing else is new, run the skill `claude-api` with the arguments `prompt-audit .claude`. Change no file. The findings that hold after you opened their places are one proposal together, one line each.
+5. Besides these findings, bring at most three proposals, the most valuable first, each with what it improves, what it costs and what it lets us delete. One that comes from a decision names its id. What a task covers or the user rejected before is no proposal. "Nothing worth changing" is a full answer.
+6. Run `<command> reviewed <version>`.
 
 A proposal becomes work only after the user approved it, and Team Lead is the one who asks. This holds for every definition, change and update of the harness, also a small one. What was approved goes into the harness of this project through a pull request.
