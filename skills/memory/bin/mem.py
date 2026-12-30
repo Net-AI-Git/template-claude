@@ -15,6 +15,7 @@ SCHEMA = 1
 NEW_FOLDER, OLD_FOLDER = "_team", "_memory"  # the old one counts until `move` is through
 OWN = ("auto", "local", "team")  # what belongs to one team alone: Claude's built-in memory, the state of the chats, the members
 MOVED_AWAY = "tests/tmp/55"  # where `move` puts the folder that does not count any more, whole
+TEAM_NAME = re.compile(r"[\w-]{1,40}")  # it becomes the name of a folder
 SETTLE_SECONDS = 3  # a hook that started before the switch has written by then
 KINDS = {"decision": "decisions", "change": "changes", "handoff": "handoffs"}
 REQUIRED_LINE = {"decision": "Why:", "change": "Checked:", "handoff": "Next:"}
@@ -85,7 +86,10 @@ def own_folder(root: Path) -> Path:
     if memory.name == OLD_FOLDER:
         return memory
     name = memory / "here.txt"
-    return memory / "teams" / (read_file(name).strip() if name.is_file() else {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux"))
+    team = read_file(name).strip() if name.is_file() else {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux")
+    if not TEAM_NAME.fullmatch(team):
+        raise MemError(f"{name.as_posix()} does not hold the name of a team in one word, so nothing is read or written")
+    return memory / "teams" / team
 
 
 def new_place(root: Path, path: Path) -> "Path | None":
@@ -124,7 +128,8 @@ def create_folder(root: Path) -> bool:
         folder.mkdir(parents=True, exist_ok=True)
     if own != memory and not (memory / "here.txt").exists():
         replace_file(memory / "here.txt", own.name + "\n")
-    write_once(memory / ".gitignore", "*\n")
+    for folder in filter(Path.is_dir, (root / NEW_FOLDER, root / OLD_FOLDER)):  # the second one is there again when something wrote to the old path
+        write_once(folder / ".gitignore", "*\n")
     write_once(memory / "format.json", json.dumps({"schema": SCHEMA, "record_language": "English"}, indent=2) + "\n")
     return is_new
 
@@ -902,7 +907,7 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     name = root / NEW_FOLDER / "here.txt"
     name = name if name.is_file() else source / "team" / "name.txt"
     team = read_file(name).strip() if name.is_file() else ""
-    if not re.fullmatch(r"[\w-]{1,40}", team):
+    if not TEAM_NAME.fullmatch(team):
         raise MemError(f"nothing was moved, because this team has no name, and its folder gets that name for good. Name it in one word with `team name <name>`, or write the word into {name.as_posix()}")
     lock = own_folder(root) / "local" / "sync.lock"
     if not take_lock(lock):
@@ -919,6 +924,7 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     take_over(source, target, lambda path: place(path, team), is_through=True)
     away = root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%SZ}"
     away.parent.mkdir(parents=True, exist_ok=True)
+    write_once(source / ".gitignore", "*\n")
     try:
         source.rename(away)
     except OSError as error:

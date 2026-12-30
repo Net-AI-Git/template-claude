@@ -42,7 +42,8 @@ class MemoryTest(unittest.TestCase):
         shutil.rmtree(self.base, ignore_errors=True)
 
     def git(self, folder, *arguments):
-        subprocess.run(["git", "-c", "user.name=check", "-c", "user.email=check@example.com", "-C", str(folder), *arguments], check=True, capture_output=True)
+        command = ["git", "-c", "user.name=check", "-c", "user.email=check@example.com", "-C", str(folder), *arguments]
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
     def mem(self, *arguments, text="", cwd=None, fails=False):
         result = subprocess.run([PYTHON, str(MEM), *arguments], input=text.encode("utf-8"), capture_output=True, cwd=cwd or self.project, env=self.env)
@@ -199,6 +200,34 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("_memory is there again", self.hook("SessionStart"))
         self.mem("move")
         self.assertEqual((old.exists(), later.read_text()), (False, "- a note, and one more\n"))
+
+    def test_no_folder_of_the_memory_gets_into_a_commit_also_when_the_one_from_before_is_there_again(self):
+        self.old_project()
+        self.git(self.project, "init", "-q")
+        for direction, before, notes in ((), "_memory", "auto"), (("--back",), "_team", "teams/linux/auto"):
+            def write_again():
+                (self.project / before / notes).mkdir(parents=True)
+                (self.project / before / notes / "late.md").write_text("a note at the old path")
+                (self.project / before / "here.txt").write_text("linux")
+
+            self.mem("move", *direction)
+            write_again()
+            self.mem("move", *direction)
+            self.assertNotRegex(self.git(self.project, "status", "--porcelain", "-uall"), "_memory|_team")
+            write_again()
+            self.hook("SessionStart")
+            self.assertNotRegex(self.git(self.project, "status", "--porcelain", "-uall"), "_memory|_team")
+            shutil.rmtree(self.project / before)
+
+    def test_the_file_with_the_name_of_the_team_leads_nowhere_else(self):
+        self.old_project()
+        self.mem("move")
+        before = self.files(self.base)
+        for name in ("../../docs", (self.base / "outside").as_posix(), "..", ""):
+            (self.project / "_team" / "here.txt").write_text(name)
+            self.assertIn("here.txt does not hold the name of a team", self.hook("Stop", last_assistant_message="the last words"), name)
+            self.assertIn("here.txt does not hold the name of a team", self.hook("SessionStart"), name)
+            self.assertEqual(self.files(self.base, ["here.txt"]), {path: content for path, content in before.items() if not path.endswith("here.txt")}, name)
 
     def test_the_way_back_keeps_what_was_written_since(self):
         old, new = self.old_project(), self.project / "_team"
