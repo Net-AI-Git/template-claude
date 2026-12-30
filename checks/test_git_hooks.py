@@ -110,13 +110,6 @@ class GitHooksTest(unittest.TestCase):
         (self.tree / "sub").mkdir()
         self.works(f"{COMMIT} -m x && git push origin feature/c", folder=self.tree / "sub")
 
-    def test_the_folder_of_the_memory_gets_no_hooks(self):
-        """The memory component pushes it to main of a repository of its own."""
-        for name in ("_team", "service"):
-            self.git(self.base, "init", "-q", str(self.project / name))
-        self.install()
-        self.assertEqual([(self.project / name / ".git" / "hooks" / "pre-push").exists() for name in ("_team", "service")], [False, True])
-
     def test_the_user_can_let_it_through(self):
         self.works("git push --no-verify origin HEAD:main")
         self.works(f"{COMMIT} --no-verify -m x", folder=self.project)

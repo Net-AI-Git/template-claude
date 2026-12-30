@@ -54,14 +54,14 @@ So that nothing is lost with the computer. Create an empty private repository fo
 From then on, the end of every turn pushes what changed, in the background. `share` without an address does it at once and says what is not there. It needs the `git` and `gh` programs, with `gh` logged in to an account that may write there.
 
 - **Everything in `_team/` goes up** except the last answer of each chat and the files that control a run, such as a lock. Everybody who can read the repository can read the summaries of the chats.
-- **Only a private repository.** GitHub is asked before every push. When the repository became public, nothing more is pushed.
-- **Passwords and keys:** every changed file and its name are searched before the push. One with a hit stays here, and the rest goes up. The search knows the usual forms, such as `password: ...`, `DB_PASS=...`, a row of a table, and the keys that a service begins in a fixed way. When in doubt, a file stays here. It does not find a password in a sentence, a password below the heading of a table, a random string without a name beside it, or one after the bare word `pass:`. A file name is searched only for keys, not for passwords.
-- **One repository for one project.** One that holds something else is refused. A copy of the project does not push until it has a repository of its own. After a project was moved, run the command again.
+- **Only a private repository.** GitHub is asked at the end of every turn, right before the push. When the repository became public, nothing more is pushed, and one line says so.
+- **Passwords and keys:** every changed file and its name are searched before the push. One with a hit stays here, and the rest goes up. The search knows the usual forms, such as `password: ...`, `DB_PASS=...`, a row of a table, and the keys that a service begins in a fixed way. When in doubt, a file stays here. It does not find a password in a sentence, a password below the heading of a table, a random string without a name beside it, one after the bare word `pass:`, or anything inside a compressed file or base64. A file name is searched only for keys, not for passwords.
+- **One repository for one project.** One that holds something else is refused, and so is the repository of the project itself. A copy of the project does not push until it has a repository of its own. After a project was moved, run the command again.
 - **What is not there** is said once to the chat whose turn ended, and at the start of every chat until it is settled. Without a network the work goes on, and the next turn with a network brings all of it.
 - Only one computer. What another one pushed is not read, and nothing is pushed over it.
 
 **Get it back** on a new computer: clone the repository into the project folder as `_team`. When the team had a name of its own, write it into `_team/here.txt`. Then run the command above.
-**Stop it:** `git -C _team config --unset memory.project`. The files stay here, and what is on GitHub stays there. The command above starts it again.
+**Stop it:** `git -C _team config --unset memory.address`. The files stay here, and what is on GitHub stays there. The command above starts it again.
 
 ## What it does by itself
 At the start of a chat and after compaction it shows open handoffs, the latest decisions, and the open tasks in their order with the one that comes next. It never blocks a chat, and it says so when something failed.

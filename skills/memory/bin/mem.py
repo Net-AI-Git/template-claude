@@ -667,13 +667,15 @@ def not_pushed(root: Path) -> Path:
 def push_memory(root: Path) -> "list | None":
     """Returns a line for each thing that is not on GitHub, and what is new among them is known by the file they are kept in. None: another chat pushes."""
     lock, wait = own_folder(root) / "local" / "push.lock", PUSH_WAIT_SECONDS
-    while not take_lock(lock):
+    while is_shared(root) and not take_lock(lock):
         if wait <= 0:
             return None
         time.sleep(1)
         wait -= 1
+    if not is_shared(root):  # `move --back` took the folder away meanwhile
+        return []
     try:
-        lines = load("share").send(memory_folder(root), own_folder(root).name)
+        lines = load("share").send(root / NEW_FOLDER, own_folder(root).name)
         replace_file(not_pushed(root), "".join(f"{line}\n" for line in lines))
         return lines
     finally:
@@ -681,8 +683,9 @@ def push_memory(root: Path) -> "list | None":
 
 
 def is_shared(root: Path) -> bool:
-    memory = memory_folder(root)
-    return memory.name == NEW_FOLDER and (memory / ".git").exists() and bool(load("share").answer(memory, "config", "memory.project"))
+    """Without git: when that is missing, the push has to say so."""
+    config = root / NEW_FOLDER / ".git" / "config"
+    return memory_folder(root).name == NEW_FOLDER and config.is_file() and "\taddress = " in read_file(config)
 
 
 def push_after_turn(event: dict, root: Path, project: Path) -> str:

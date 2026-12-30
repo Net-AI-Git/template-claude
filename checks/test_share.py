@@ -67,6 +67,16 @@ sk-proj-{K}{K}{K}
 AKIAIOSF{K}EX
 AIza{K}{K}{K}{K}
 xoxb-123456789012-{K}
+{\\"password\\": \\"{W}\\"}
+{"log": "one\\nghp_{K}{K}{K}"}
+{"log": "one\\nDB_PASS={W}"}
+- name: DB_PASSWORD§  value: {W}
+{"name": "DB_PASSWORD", "value": "{W}"}
+password: <ab>{W}
+password: [ab]{W}
+password = ${ab}{W}
+password: (ab){W}
+pass={W}
 gsk_{K}{K}{K}{K}{K}
 hf_{K}{K}{K}{K}
 lsv2_pt_{K}{K}{K}{K}_{K}
@@ -91,11 +101,11 @@ abc8Q~{K}{K}{K}abcd
 https://x.blob.core.windows.net/c?sv=2023&sig={K}{K}{K}{K}%3D
 -----BEGIN RSA {P} KEY-----
 """
-MADE_UP = [line.replace("{W}", W).replace("{K}", K).replace("{H}", "0123456789abcdef").replace("{P}", "PRIVATE") for line in FORMS.strip().splitlines()]
+MADE_UP = [line.replace("{W}", W).replace("{K}", K).replace("{H}", "0123456789abcdef").replace("{P}", "PRIVATE").replace("§", "\n") for line in FORMS.strip().splitlines()]
 GITHUB, AWS, SLACK = (next(line for line in MADE_UP if line.startswith(start)) for start in ("ghp_", "AKIA", "xoxb-"))
-HARMLESS = """The password is not written here. token: <your token>, password = ${{PASSWORD}}, password: $DB_PASSWORD, token = $(cat file), api_key: [see below]
-tokens: 120000, 59 of 59 pass, sk-learn, https://example.com:443/a@b, docker run -u 1000:1000, password: "", secret: {{{{ vault }}}}, pass: 12 checks
-""".replace("{{", "{").replace("}}", "}")
+HARMLESS = """The password is not written here. token: <your token>, password = ${PASSWORD}, password: $DB_PASSWORD, token = $(cat file), api_key: [see below]
+tokens: 120000, 59 of 59 pass, sk-learn, https://example.com:443/a@b, docker run -u 1000:1000, password: "", secret: {{ vault }}, pass: 12 checks, password = ...
+"""
 
 
 class ShareTest(unittest.TestCase):
@@ -182,11 +192,11 @@ class ShareTest(unittest.TestCase):
         hooks = json.loads((COMPONENT / "hooks" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"]
         self.assertEqual([hook.get("async", False) for hook in hooks if hook["command"].endswith("/bin/mem\" hook push")], [True])
 
-    def test_a_turn_without_a_change_asks_nobody(self):
+    def test_a_turn_without_a_change_pushes_nothing(self):
         self.connected()
+        before = self.git(self.server, "rev-parse", "main")
         self.hook("Stop", last_assistant_message="other words")
-        before = (self.bin / "calls.txt").read_text()
-        self.assertEqual((self.turn(), (self.bin / "calls.txt").read_text()), ("", before))
+        self.assertEqual((self.turn(), self.git(self.server, "rev-parse", "main")), ("", before))
 
     def test_without_a_repository_nothing_happens(self):
         self.decide()
@@ -230,6 +240,27 @@ class ShareTest(unittest.TestCase):
         self.assertIn(f"decisions/{name}", self.there())
         self.assertNotIn("is not private", self.hook("SessionStart"))
 
+    def test_everybody_hears_that_it_became_public(self):
+        """Also without a change, and when many files are held back."""
+        self.connected()
+        for number in range(12):
+            (self.team / "changes" / f"{number}.md").write_text(AWS)
+        self.turn()
+        self.github(visibility="public")
+        self.assertIn("is not private", self.turn())
+        for said in (self.mem("share"), self.hook("SessionStart")):
+            self.assertIn("is not private", said)
+
+    def test_an_answer_that_nobody_can_read_pushes_nothing(self):
+        self.connected()
+        self.decide()
+        before = self.there()
+        for answer in ("no json", "[]", "null", "{}"):
+            (self.bin / "gh.py").write_text(f"print({answer!r})")
+            self.turn()
+            self.assertIn("Nothing was pushed", self.mem("share"))
+        self.assertEqual(self.there(), before)
+
     def test_a_file_with_a_password_or_a_key_stays_here(self):
         """Each form in a file of its own, at the first push and at a later one."""
         self.decide()
@@ -265,14 +296,76 @@ class ShareTest(unittest.TestCase):
     def test_a_key_in_a_title_is_neither_pushed_nor_said(self):
         self.connected()
         key = GITHUB
-        self.decide(f"Use {key}")
+        record = self.decide(f"Use {key}").name
         (self.team / "changes" / f"{key}.md").write_text("only in the name")
         said = self.turn()
         self.assertEqual(said.count("a key of GitHub"), 2, said)
+        self.assertIn(f"decisions/{record[:21]} holds", said)  # date and id still say which one it is
         self.decide(f"The password = {W}")
         self.assertNotIn("sesame", self.turn().lower())
         for text in (said, self.everything_in(self.server).decode("utf-8", "replace"), "\n".join(self.there())):
             self.assertNotIn(key[4:16].lower(), text.lower())
+
+        (self.team / "changes" / f"{W}.md").write_text(f"password: {W}")
+        said = self.turn()
+        self.assertEqual((said.count("holds what looks like a password"), W in said), (1, False))
+        folder = self.team / "changes" / key
+        folder.mkdir()
+        (folder / "note.md").write_text("only in the name of the folder")
+        self.assertNotIn(key, self.turn())
+        self.assertNotIn(key, next(self.team.glob("teams/*/local/not-pushed.txt")).read_text())
+
+    def test_what_somebody_did_by_hand_brings_nothing_up(self):
+        """The files that stay here are in the index already, git has no place to push to, and the mark of the last push is wrong."""
+        self.hook("SessionStart")
+        self.hook("Stop", last_assistant_message="the last words")
+        self.connected()
+        (self.team / "changes" / "key.md").write_text(SLACK)
+        self.git(self.team, "add", "-A", "-f")
+        self.git(self.team, "commit", "-q", "-m", "by hand")
+        self.assertEqual(self.git(self.team, "remote"), "")
+        for name in self.git(self.team, "for-each-ref", "--format=%(refname)").split():
+            self.git(self.team, "update-ref", name, "HEAD")
+        self.assertIn("a key of Slack", self.turn())
+        self.assertEqual([name for name in self.there() if "/chats/" in name or name in ("here.txt", "changes/key.md")], [])
+        for text in ("the last words", SLACK):
+            self.assertNotIn(text.encode(), self.everything_in(self.server))
+
+    @unittest.skipIf(os.name == "nt", "the hook is started by the sh of git there, and test_git_hooks.py covers it")
+    def test_only_the_component_gets_past_the_guard(self):
+        self.connected()
+        subprocess.run(["sh", str(COMPONENT.parent.parent / "hooks" / "git" / "install.sh")], env={**self.env, "CLAUDE_PROJECT_DIR": str(self.project)}, check=True)
+        self.env["CLAUDECODE"] = "1"
+        name = self.decide().name
+        self.assertEqual((self.turn(), f"decisions/{name}" in self.there()), ("", True))
+        by_hand = subprocess.run(["git", "-C", str(self.team), "push", URL, "HEAD~1:main", "HEAD:refs/heads/develop"], capture_output=True, text=True, env=self.env)
+        self.assertIn("Push refused", by_hand.stderr)
+
+    def test_what_somebody_pushed_by_hand_is_named_and_taken_out(self):
+        self.connected()
+        (self.team / "changes" / "key.md").write_text(SLACK)
+        self.git(self.team, "add", "-f", "changes/key.md")
+        self.git(self.team, "commit", "-q", "-m", "by hand")
+        subprocess.run(["git", "-C", str(self.team), "push", "-q", URL, "HEAD:main"], env=self.env, check=True)
+        self.assertIn("changes/key.md", self.there())
+        self.assertIn("a key of Slack", self.turn())
+        self.assertNotIn("changes/key.md", self.there())
+
+    def test_settings_of_the_user_bring_nothing_up(self):
+        """An address of their own, tags that go along, and an object that stands for another one."""
+        self.connected()
+        with open(self.env["GIT_CONFIG_GLOBAL"], "a") as config:
+            config.write("[author]\n\temail = person@example.com\n[committer]\n\temail = person@example.com\n[push]\n\tfollowTags = true\n")
+        self.git(self.team, "tag", "-a", "-m", SLACK, "by-hand", "HEAD")
+        note = self.team / "changes" / "note.md"
+        note.write_text(AWS)
+        clean = subprocess.run(["git", "-C", str(self.team), "hash-object", "-w", "--stdin"], input=b"clean", capture_output=True, check=True).stdout.decode().strip()
+        self.git(self.team, "replace", self.git(self.team, "hash-object", "-w", "changes/note.md").strip(), clean)
+        self.assertIn("a key of AWS", self.turn())
+        self.decide()
+        self.turn()
+        for value in ("person@example.com", SLACK, AWS):
+            self.assertNotIn(value.encode(), self.everything_in(self.server))
 
     def test_what_was_committed_by_hand_is_searched_too(self):
         self.connected()
@@ -327,6 +420,19 @@ class ShareTest(unittest.TestCase):
 
     # one repository for one project
 
+    def test_the_empty_repository_of_the_project_itself_is_refused(self):
+        self.decide()
+        self.git(self.project, "init", "-q")
+        for name in ("origin", "backup"):
+            self.git(self.project, "remote", "add", name, f"git@github.com:owner/{'other' if name == 'origin' else 'team'}.git")
+        self.assertIn("is the repository of the project itself", self.mem("share", URL, fails=True))
+        shutil.rmtree(self.project / ".git")
+        inside = self.project / "services" / "one"
+        self.git(self.base, "init", "-q", str(inside))
+        self.git(inside, "remote", "add", "origin", f"{URL}.git")
+        self.assertIn("or of one inside its folder", self.mem("share", URL, fails=True))
+        self.assertEqual(((self.team / ".git").exists(), self.there()), (False, {}))
+
     def test_two_projects_never_meet_in_one_repository(self):
         self.connected()
         first, before = self.project, self.there()
@@ -340,7 +446,10 @@ class ShareTest(unittest.TestCase):
         self.project = copy
         self.decide("Of the copy")
         self.assertIn("each project has a repository of its own", self.turn())
-        self.assertIn("is a copy of it", self.mem("share", URL, fails=True))
+        for is_stopped in (False, True):
+            if is_stopped:
+                self.git(copy / "_team", "config", "--unset", "memory.address")
+            self.assertIn("is a copy of it", self.mem("share", URL, fails=True))
         self.assertEqual(self.there(), before)
 
     def test_two_projects_that_start_with_the_same_empty_repository(self):
@@ -356,7 +465,7 @@ class ShareTest(unittest.TestCase):
             refusal.unlink(missing_ok=True)
         before = self.there()
         self.project = self.base / "work" / "one"
-        self.assertIn("something else than after the last push", self.turn())
+        self.assertIn("does not come from this folder", self.turn())
         self.assertEqual(self.there(), before)
 
     def test_a_project_that_was_moved_goes_on(self):
@@ -387,7 +496,7 @@ class ShareTest(unittest.TestCase):
     def test_it_can_be_stopped_and_started_again(self):
         self.connected()
         before = self.there()
-        self.git(self.team, "config", "--unset", "memory.project")
+        self.git(self.team, "config", "--unset", "memory.address")
         name = self.decide("Meanwhile").name
         self.assertEqual((self.turn(), self.there()), ("", before))
         self.assertIn("Everything is there", self.mem("share", URL))
@@ -398,7 +507,7 @@ class ShareTest(unittest.TestCase):
         self.connected()
         for is_stopped in (True, False):
             if is_stopped:
-                self.git(self.team, "config", "--unset", "memory.project")
+                self.git(self.team, "config", "--unset", "memory.address")
             shutil.rmtree(self.server)
             self.git(self.base, "init", "-q", "--bare", str(self.server))
             self.assertIn("Everything is there", self.mem("share", URL))
@@ -436,11 +545,12 @@ class ShareTest(unittest.TestCase):
 
     def test_a_push_that_got_there_before_it_was_killed(self):
         self.connected()
-        last = self.git(self.team, "rev-parse", "refs/remotes/origin/main").strip()
+        last = self.git(self.team, "rev-parse", "main").strip()
         self.decide("Got there")
         self.turn()
         for title in ("", "Written since then"):
-            self.git(self.team, "update-ref", "refs/remotes/origin/main", last)  # the last step was missing
+            for ref in self.git(self.team, "for-each-ref", "--format=%(refname)").split():
+                self.git(self.team, "update-ref", ref, last)  # the last step was missing
             name = self.decide(title).name if title else ""
             self.assertEqual((self.turn(), f"decisions/{name}" in self.there()), ("", bool(name)))
 
@@ -464,6 +574,50 @@ class ShareTest(unittest.TestCase):
             lock.unlink()
             self.assertEqual(turn.result(), "")
         self.assertIn(f"decisions/{name}", self.there())
+
+    @unittest.skipIf(os.name == "nt" or not os.getuid(), "every folder can be read there")
+    def test_a_folder_that_cannot_be_read_is_named(self):
+        self.connected()
+        name = self.decide().name
+        (self.team / "decisions").chmod(0)
+        try:
+            for said in (self.mem("share"), self.turn(), self.turn()):
+                self.assertNotIn("Everything is there", said)
+            self.assertIn("_team/decisions", self.mem("share"))
+        finally:
+            (self.team / "decisions").chmod(0o755)
+        self.assertEqual((self.turn(), f"decisions/{name}" in self.there()), ("", True))
+
+    @unittest.skipIf(os.name == "nt", "needs links to programs")
+    def test_a_missing_program_is_said(self):
+        self.connected()
+        path, name = self.env["PATH"], self.decide().name
+        for missing in ("gh", "git"):
+            some = self.base / f"without-{missing}"
+            some.mkdir()
+            for program in {"gh", "git"} - {missing}:
+                (some / program).symlink_to(shutil.which(program, path=path))
+            self.env["PATH"] = str(some)
+            next(self.team.glob("teams/*/local/not-pushed.txt")).write_text("")
+            self.assertIn("the git and gh programs are needed", self.turn())
+            self.assertIn("the git and gh programs are needed", self.mem("share"))
+        self.env["PATH"] = path
+        self.assertEqual((self.turn(), f"decisions/{name}" in self.there()), ("", True))
+
+    def test_a_push_that_waited_leaves_the_old_folder_alone(self):
+        """The last answers have another place in it."""
+        self.connected()
+        (self.team / "here.txt").write_text("linux\n")
+        self.hook("Stop", last_assistant_message="the last words")
+        lock = next(self.team.glob("teams/*/local")) / "push.lock"
+        lock.write_text("")
+        with ThreadPoolExecutor(1) as pool:
+            turn = pool.submit(self.turn)
+            time.sleep(1)
+            self.mem("move", "--back")
+            self.assertEqual(turn.result(), "")
+        self.assertNotIn(b"the last words", self.everything_in(self.server))
+        self.assertFalse(self.team.exists())
 
     def test_the_move_takes_the_repository_along(self):
         self.connected()
