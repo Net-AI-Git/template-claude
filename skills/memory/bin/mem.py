@@ -890,7 +890,7 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
                     print(f"A link was left out: {(stays / old.relative_to(source)).as_posix()}")
                 continue
             if old.is_dir():
-                os.listdir(old)  # rglob passes over a folder that cannot be read, without a word
+                os.listdir(f"{old}/.")  # rglob passes over a folder that cannot be read or entered, without a word
             if not old.is_file() or old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
                 continue
             if new.is_file():

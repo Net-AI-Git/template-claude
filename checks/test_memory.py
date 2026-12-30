@@ -306,7 +306,7 @@ pause, time.sleep = time.sleep, write""")
     @unittest.skipIf(os.name == "nt" or not os.getuid(), "there it cannot be locked away with chmod")
     def test_a_folder_that_cannot_be_read_stops_the_move(self):
         old = self.old_project()
-        for rights in (0, 0o444)[:1 if sys.version_info >= (3, 14) else 2]:  # not listed, and listed but not entered, which 3.14 passes over
+        for rights in (0, 0o444):  # not listed, and listed but not entered
             (old / "auto").chmod(rights)
             try:
                 self.assertRegex(self.mem("move", fails=True), f"{(old / 'auto').as_posix()}.* cannot be read")
