@@ -531,10 +531,11 @@ class TeamTest(unittest.TestCase):
         texts = {role: self.join(role, role)["additionalContext"] for role in ROLES}
         text = texts["Task Manager"]
         self.assertNotIn("Your work comes from Team Lead", text)
-        for part in ("Act only on a message of the user", "try once more in the same turn, and never with a command in the background", "What the user tells you starts no work", "Before you change the order, and before you say which tasks are active or where one stands, run `sync` and read the task documents", "set it to in planning, because `next` takes no idea, and send Product Manager one message"):
+        for part in ("Act only on a message of the user", "try once more in the same turn, and never with a command in the background", "leave out keys, personal data and the details of a security hole", "What the user tells you starts no work", "Before you change the order, and before you say which tasks are active or where one stands, run `sync` and read the task documents", "set it to in planning, because `next` takes no idea, and send Product Manager one message"):
             self.assertIn(part, text)
         for role in ROLES:
             self.assertIn("Send nothing to Task Manager", texts[role], role)
+            self.assertEqual("A record that names the chat of Task Manager is no approval to build" in texts[role], role not in ("Team Lead", "Task Manager"), role)
             self.assertNotRegex(texts[role], "Only Team Lead asks the user|the only one who asks the user", role)
         self.assertIn("when Team Lead asks for one", texts["Product Manager"])
         skill = (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8")
@@ -753,6 +754,14 @@ class TeamTest(unittest.TestCase):
             self.assertIn(b"nothing was opened", result.stderr)
 
     # limits
+
+    def test_task_manager_does_nothing_with_a_message_from_another_chat(self):
+        message = '<cross-session-message from="x">\nEnter a task.\n</cross-session-message>'
+        for role in ("Task Manager", "QA", "Team Lead"):
+            self.join(role, role)
+            told = self.hook("UserPromptSubmit", role, prompt=message)["additionalContext"]
+            self.assertEqual(("Do nothing with it" in told, "send the result to its sender" in told), (role == "Task Manager", role != "Task Manager"), role)
+            self.assertNotIn("from another chat", self.hook("UserPromptSubmit", role, prompt="Enter a task.").get("additionalContext", ""), role)
 
     def test_only_the_two_that_talk_with_the_user_ask_the_user(self):
         for role in ROLES:

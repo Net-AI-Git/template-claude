@@ -52,7 +52,7 @@ class LevelsTest(unittest.TestCase):
         self.assertIn(f"\neffort: {command[command.index('--effort') + 1]}\n", agents()[name].read_text(encoding="utf-8"))
 
     def test_a_chat_without_a_brief_gets_the_level_of_its_role(self):
-        for chat, role in enumerate(("Team Lead", "Task Manager", "QA 2")):
+        for chat, role in enumerate(("Team Lead", "Project Manager", "QA 2")):
             self.join(role, f"chat-{chat}")
         self.assertEqual([self.level(chat) for chat in ("chat-0", "chat-1", "chat-2", "other")], ["high", "medium", "high", ""])
 
