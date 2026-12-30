@@ -42,7 +42,7 @@ The level of a chat that has no brief. A member that gets work from the user dir
 | Agent | Level | Why |
 |---|---|---|
 | `team:qa`, `team:customer` | high | Check a result |
-| `memory:docs` | high | Looks for contradictions |
+| `memory:docs`, `team:harness-review` | high | Look for contradictions |
 | `rule-reviewer`, on Haiku 5.5 | high | Has to follow the text of a rule strictly |
 
 An agent on a cheaper model does not take the level of the chat that starts it. Name the model and the level together.

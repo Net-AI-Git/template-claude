@@ -458,9 +458,14 @@ class TeamTest(unittest.TestCase):
             self.join(role, role)
         stamp, workflow = self.team / "round.txt", {"tool_name": "Workflow", "tool_input": {"name": "team:night-round"}}
         self.assertNotIn("prompt", self.due("Team Lead"))
-        self.hook("PreToolUse", "QA", **workflow)
-        self.assertFalse(stamp.exists())
+        self.hook("PostToolUse", "QA", **workflow)
         self.hook("PreToolUse", "Team Lead", **workflow)
+        self.assertFalse(stamp.exists(), "the user may still refuse it in the window")
+        self.hook("PostToolUse", "Team Lead", tool_name="Workflow", tool_input={"name": "another"})
+        self.assertFalse(stamp.exists())
+        self.hook("PostToolUse", "Team Lead", **workflow)
+        self.assertRegex(stamp.read_text(), "^20")
+        self.assertEqual([group["matcher"] for group in self.registered()["hooks"]["PostToolUse"]], ["Workflow"])
         self.assertNotIn("prompt", self.due("Team Lead"), "the first one, which the user asked for")
         for hour in (12, 3):
             self.env["TZ"] = zone_where_it_is(hour)
@@ -488,9 +493,11 @@ class TeamTest(unittest.TestCase):
         self.assertEqual((phases, re.findall(r"^    title: '(\w+)'", script, flags=re.MULTILINE)), (["Memory", "Harness"], ["Memory", "Harness"]))
         self.assertIn(f"From {module.NIGHT_STARTS}:00 to {module.NIGHT_ENDS:02}:00", script)
         self.assertIn(f"`{module.SAVED_QUESTION} ", script.replace("\\", ""))
-        self.assertIn("agentType: 'memory:docs'", script)
-        effort, = re.findall(r"effort: '(\w+)'", script)
-        self.assertIn(f"| Harness Engineer | {effort} |", (TEAM / "levels.md").read_text(encoding="utf-8"))
+        agents = re.findall(r"^    options: \{ agentType: '(\w+):([\w-]+)' \},$", script, flags=re.MULTILINE)
+        self.assertEqual(len(agents), len(phases), "a step without its own agent has every tool of Team Lead")
+        for component, agent in agents:
+            tools = re.search(r"^tools: (.+)$", (TEAM.parent / component / "agents" / f"{agent}.md").read_text(encoding="utf-8"), flags=re.MULTILINE)[1]
+            self.assertNotRegex(tools, r"SendMessage|Agent|mcp|\*", agent)
         for path in re.findall(r"\.claude/skills/team/([\w./-]+)", script):
             self.assertTrue((TEAM / path).is_file(), path)
 

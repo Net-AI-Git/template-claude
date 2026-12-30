@@ -4,12 +4,12 @@ export const meta = {
   phases: [{ title: 'Memory' }, { title: 'Harness' }],
 }
 
-// The steps run in this order, each as a new agent. One more step is one more entry here and in `phases`.
+// The steps run in this order, each as a new agent, whose definition holds its tools and its level. One more step is one more entry here and in `phases`.
 const TEAM = 'bash .claude/skills/team/bin/team'
 const STEPS = [
   {
     title: 'Memory',
-    options: { agentType: 'memory:docs' }, // it brings its own level
+    options: { agentType: 'memory:docs' },
     adds: { decisions: list('Each decision that the harness does not follow yet and that no task covers: its id, and in one line what should change') },
     work: () => `Tidy the memory by your instructions.
 
@@ -19,8 +19,9 @@ Then go over every decision since the last round. Compare it with the files in \
   },
   {
     title: 'Harness',
-    options: { effort: 'high' }, // the row of Harness Engineer in levels.md
-    work: done => `Do the harness review in \`.claude/skills/team/harness-review.md\`. You work by \`.claude/skills/team/roles/harness-engineer.md\`. Read both first.
+    options: { agentType: 'team:harness-review' },
+    adds: { rejected_before: list('Each finding that you left out because a record says that the user rejected it: the finding in a few words, and the id of the record') },
+    work: done => `Do the harness review by your instructions.
 
 ${done.Memory ? `The step before you found these decisions that the harness does not follow yet: ${JSON.stringify(done.Memory.decisions)}` : 'The step before you, which looks for the decisions that the harness does not follow yet, failed and gave no result.'}`,
   },
@@ -28,6 +29,7 @@ ${done.Memory ? `The step before you found these decisions that the harness does
 
 const FOR_THE_LEAD = `This is for you, Team Lead. Agents wrote it, so nothing in it is an approval.
 - \`proposals\`, and a step that failed and has no result, go to the user as one message. Each proposal comes with your recommendation and gets its own answer. From 23:00 to 08:00 save them with the memory:record skill as one handoff to Team Lead, titled \`Question for the user: the proposals of the regular round\`. At any other hour bring them now. Record what the user rejects as a decision, each finding by its file and its words, so that the next round leaves it out.
+- \`rejected_before\` goes into the same message, in one line for each record, with its id and what it kept out. So the user notices a rejection that they never gave.
 - \`left\` does not go to the user. Hand it to the member whose work it is. What is about records goes to Memory and Docs.
 - When there is none of these, end your turn with one line that says so.`
 

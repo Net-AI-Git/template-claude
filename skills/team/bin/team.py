@@ -620,8 +620,6 @@ def on_tool(event: dict, root: Path) -> str:
     talks_with_the_user = role in (LEAD, TASK_MANAGER)
     if role == LEAD and not event.get("agent_id"):  # an agent of the round works on while Team Lead itself may not be reached
         settle_prompts(root)
-        if event["tool_name"] == "Workflow" and event["tool_input"].get("name") == ROUND_WORKFLOW:  # also the first one, which the user asks for
-            write_line(root, "round.txt", time_now())
     if event["tool_name"] == "AskUserQuestion":
         return "" if talks_with_the_user else refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
     if role == LEAD and event["tool_name"] == "SendMessage":
@@ -634,6 +632,13 @@ def on_tool(event: dict, root: Path) -> str:
     if any(place in target.parents for place in places):
         return ""
     return refuse(EDIT_REFUSED.format(role=role, places=" and ".join(place.as_posix() for place in places)))
+
+
+def on_workflow_started(event: dict, root: Path) -> str:
+    """Also the first round, which the user asks for. One that they refused in the window has not started, and then the clock starts none."""
+    if split_name(member_name(root, event["session_id"]))[0] == LEAD and event["tool_input"].get("name") == ROUND_WORKFLOW:
+        write_line(root, "round.txt", time_now())
+    return ""
 
 
 def sync_tasks(event: dict, root: Path) -> str:
@@ -653,7 +658,7 @@ def sync_tasks(event: dict, root: Path) -> str:
     return answer("UserPromptSubmit", "\n".join(["The tasks and their GitHub Issues were synced in the background:", *lines])) if lines else ""
 
 
-HOOKS = {"SessionStart": on_session_start, "UserPromptSubmit": on_prompt, "PreToolUse": on_tool}
+HOOKS = {"SessionStart": on_session_start, "UserPromptSubmit": on_prompt, "PreToolUse": on_tool, "PostToolUse": on_workflow_started}
 
 
 def run_hook(is_sync: bool) -> None:

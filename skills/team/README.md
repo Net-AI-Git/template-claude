@@ -50,11 +50,10 @@ The component never changes permissions. Without a rule in the project's setting
 | Place | Content |
 |---|---|
 | `roles/` | One text for each role, and one for everybody |
-| `agents/` | `team:qa` and `team:customer`, which start every check from nothing |
+| `agents/` | `team:qa` and `team:customer`, which start every check from nothing, and `team:harness-review`, a step of the regular round |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, `clock.js` looks once a minute at what is due, `level.js` is the part about the level of thinking, and `claude plugin test <this folder>` checks all three |
 | `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
-| `harness-review.md` | The steps of the harness review |
 | `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
 | `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `round.txt`: when the last regular round started. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
