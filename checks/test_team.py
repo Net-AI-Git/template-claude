@@ -462,7 +462,7 @@ class TeamTest(unittest.TestCase):
         self.join("Team Lead", "lead")
         title = re.search(r"your question waits for the morning, save it .* titled `([^`]+) \.\.\.`", self.join("AI Engineer", "engineer")["additionalContext"])[1]
         self.env["TZ"] = zone_where_it_is(3)
-        self.assertIn("tell it that its question waits for the morning", str(self.hook("UserPromptSubmit", "lead", prompt="Go on.")))
+        self.assertIn("send that member one message that its question waits for the morning and that it saves the question now", str(self.hook("UserPromptSubmit", "lead", prompt="Go on.")))
         self.mem("new", "handoff", f"{title} A or B?", "--to", "Team Lead", text="Next: build A or B.")
         self.env["TZ"] = zone_where_it_is(8)
         self.assertIn("A or B?", self.due()["prompt"])
