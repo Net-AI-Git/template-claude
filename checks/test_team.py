@@ -422,23 +422,84 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(self.hook("UserPromptSubmit", "ordinary chat", prompt="Check this."), {})
         self.assertEqual(self.command("language").returncode, 1)
 
-    # the harness review
+    # the regular round
 
-    def test_the_lead_is_told_when_a_harness_review_is_due(self):
-        def is_due():
-            return "The harness review is due" in self.hook("SessionStart", "lead", source="resume")["additionalContext"]
+    def test_the_last_harness_review_is_kept_with_its_time(self):
+        self.assertIn(b"never", self.command("reviewed").stdout)
+        self.assertEqual((self.command("reviewed", "yes").returncode, self.command("reviewed", "2.1.300").returncode), (1, 0))
+        self.assertRegex(self.command("reviewed").stdout, rb": 20\d\d-\d\d-\d\dT\d\d:\d\dZ Claude Code 2\.1\.300\n")
+        for role in ("Team Lead", "Harness Engineer"):
+            self.assertNotIn("harness review is due", self.join(role, role)["additionalContext"], "it comes only with the round")
+
+    def round_is_due(self, now, stamp):
+        module = self.component()
+        (self.team / "round.txt").write_text(stamp)
+        moment = mock.Mock(wraps=datetime)
+        moment.now.return_value = datetime.fromisoformat(now)
+        day = mock.Mock()
+        day.today.return_value = datetime.fromisoformat(now).date()
+        with mock.patch.dict(vars(module), {"datetime": moment, "date": day}):
+            return module.is_round_due(self.project)
+
+    def test_the_round_is_due_from_23_on_sunday_and_wednesday_and_at_the_next_opening(self):
         self.join("Team Lead", "lead")
-        self.assertFalse(is_due(), "there is nobody to do it")
-        self.assertIn("Last harness review: never", self.join("Harness Engineer", "harness")["additionalContext"])
-        self.assertTrue(is_due())
-        self.assertEqual((self.command("reviewed").returncode, self.command("reviewed", "2.1.300").returncode, is_due()), (1, 0, False))
-        self.assertIn("Claude Code 2.1.300", self.hook("SessionStart", "harness", source="compact")["additionalContext"])
-        for line in ("2020-01-01 Claude Code 2.1.300", "2020-99-99", ""):
-            (self.team / "harness-review.txt").write_text(line)
-            self.assertTrue(is_due(), line)
-        for days, due in ((2, False), (3, True)):
-            (self.team / "harness-review.txt").write_text(f"{datetime.now(timezone.utc).date() - timedelta(days=days)} Claude Code 2.1.300")
-            self.assertEqual(is_due(), due, f"{days} days after the last one")
+        last = "2026-12-27T23:00:20"  # Sunday
+        for now, is_due in (("2026-12-28T09:00:00", False), ("2026-12-29T23:30:00", False), ("2026-12-30T22:59:59", False), ("2026-12-30T23:00:00", True),
+                            ("2026-12-31T02:00:00", True), ("2027-01-02T10:00:00", True), ("2027-02-01T10:00:00", True)):
+            self.assertEqual(self.round_is_due(now, last), is_due, now)
+        self.assertFalse(self.round_is_due("2027-01-03T22:00:00", "2026-12-30T23:00:20"))
+        self.assertTrue(self.round_is_due("2027-01-03T23:00:00", "2026-12-30T23:00:20"))
+        for now, is_due in (("2026-12-30T23:05:00", False), ("2026-12-30T23:11:00", True)):
+            self.assertEqual(self.round_is_due(now, "2026-12-27 sent 2026-12-30T23:00:20"), is_due, "Claude could not be reached")
+        self.assertFalse(self.round_is_due("2026-12-30T23:00:00", ""), "the user did not have the first one yet")
+
+    def test_a_round_starts_once(self):
+        for role in ("Team Lead", "QA"):
+            self.join(role, role)
+        stamp, workflow = self.team / "round.txt", {"tool_name": "Workflow", "tool_input": {"name": "team:night-round"}}
+        self.assertNotIn("prompt", self.due("Team Lead"))
+        self.hook("PostToolUse", "QA", **workflow)
+        self.hook("PreToolUse", "Team Lead", **workflow)
+        self.assertFalse(stamp.exists(), "the user may still refuse it in the window")
+        self.hook("PostToolUse", "Team Lead", tool_name="Workflow", tool_input={"name": "another"})
+        self.assertFalse(stamp.exists())
+        self.hook("PostToolUse", "Team Lead", **workflow)
+        self.assertRegex(stamp.read_text(), "^20")
+        self.assertEqual([group["matcher"] for group in self.registered()["hooks"]["PostToolUse"]], ["Workflow"])
+        self.assertNotIn("prompt", self.due("Team Lead"), "the first one, which the user asked for")
+        for hour in (12, 3):
+            self.env["TZ"] = zone_where_it_is(hour)
+            stamp.write_text("2026-01-01T23:00:00")
+            prompt = self.due("Team Lead")["prompt"]
+            self.assertEqual((self.due("QA"), "close" in self.due("Team Lead")), ({}, hour == 3))
+            self.assertIn("team:night-round", prompt)
+            self.hook("UserPromptSubmit", "Team Lead", prompt=prompt)
+            (self.team / "morning.txt").write_text(f"2026-01-01 sent {stamp.read_text()[-20:]}")
+            self.assertRegex(stamp.read_text(), " sent 20")
+            self.hook("PreToolUse", "Team Lead", tool_name="Bash", tool_input={}, agent_id="a1")
+            self.assertRegex(stamp.read_text(), " sent 20", "an agent is not Team Lead")
+            self.hook("PreToolUse", "Team Lead", **workflow)
+            self.assertRegex(stamp.read_text(), r"^20\S+T\S+\n$")
+            self.assertRegex((self.team / "morning.txt").read_text(), r"^20\d\d-\d\d-\d\d\n$", "a day without a time, because the list of the next morning starts there")
+            self.assertNotIn("prompt", self.due("Team Lead"))
+
+    def test_the_workflow_fits_the_component(self):
+        """The script itself runs only inside Claude Code. This compares what it names with what is there."""
+        script = (TEAM / "workflows" / "night-round.js").read_text(encoding="utf-8")
+        module = self.component()
+        name, = re.findall(r"^  name: '(.+)',$", script, flags=re.MULTILINE)
+        self.assertEqual(f"{TEAM.name}:{name}", module.ROUND_WORKFLOW)
+        phases = re.findall(r"title: '(\w+)'", script.split("\n}\n")[0])
+        self.assertEqual((phases, re.findall(r"^    title: '(\w+)'", script, flags=re.MULTILINE)), (["Memory", "Harness"], ["Memory", "Harness"]))
+        self.assertIn(f"From {module.NIGHT_STARTS}:00 to {module.NIGHT_ENDS:02}:00", script)
+        self.assertIn(f"`{module.SAVED_QUESTION} ", script.replace("\\", ""))
+        agents = re.findall(r"^    options: \{ agentType: '(\w+):([\w-]+)' \},$", script, flags=re.MULTILINE)
+        self.assertEqual(len(agents), len(phases), "a step without its own agent has every tool of Team Lead")
+        for component, agent in agents:
+            tools = re.search(r"^tools: (.+)$", (TEAM.parent / component / "agents" / f"{agent}.md").read_text(encoding="utf-8"), flags=re.MULTILINE)[1]
+            self.assertNotRegex(tools, r"SendMessage|Agent|mcp|\*", agent)
+        for path in re.findall(r"\.claude/skills/team/([\w./-]+)", script):
+            self.assertTrue((TEAM / path).is_file(), path)
 
     # quiet hours
 
@@ -900,7 +961,8 @@ class TeamTest(unittest.TestCase):
     def test_every_name_it_mentions_exists(self):
         for path in TEAM.rglob("*.md"):
             for name in re.findall(r"`?team:([a-z-]+)`?", path.read_text(encoding="utf-8")):
-                self.assertTrue((TEAM / "agents" / f"{name}.md").is_file() or (TEAM / "skills" / name / "SKILL.md").is_file(), (path.name, name))
+                self.assertTrue((TEAM / "agents" / f"{name}.md").is_file() or (TEAM / "skills" / name / "SKILL.md").is_file()
+                                or (TEAM / "workflows" / f"{name}.js").is_file(), (path.name, name))
 
 
 if __name__ == "__main__":
