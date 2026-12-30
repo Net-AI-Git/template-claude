@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from test_memory import PYTHON, MemoryTest, main
+from test_memory import OWN, PYTHON, MemoryTest, main
 
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
@@ -66,7 +66,7 @@ class TeamTest(unittest.TestCase):
 
     def setUp(self):
         MemoryTest.setUp(self)
-        self.team = self.project / "_memory" / "team"
+        self.team = self.project / OWN / "team"
         self.env["TZ"] = zone_where_it_is(12)
 
     def hook(self, name, chat, component=TEAM, command="hook", **event):
@@ -217,7 +217,7 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(self.hook("UserPromptSubmit", "other", prompt="Go on.", session_title="QA"), {})
 
     def sync(self, chat, minutes_later=0):
-        stamp = self.project / "_memory" / "local" / "last-sync"
+        stamp = self.project / OWN / "local" / "last-sync"
         if minutes_later:
             os.utime(stamp, (stamp.stat().st_mtime - minutes_later * 60,) * 2)
         return self.hook("UserPromptSubmit", chat, command="sync", prompt="Hello").get("additionalContext", "")
@@ -510,7 +510,7 @@ class TeamTest(unittest.TestCase):
 
     def test_the_morning_brings_the_decisions_that_the_lead_took_last_night_without_the_user(self):
         def written(hours_ago):
-            for path in (self.project / "_memory" / "decisions").glob("*.md"):
+            for path in (self.project / "_team" / "decisions").glob("*.md"):
                 stamp = f"{datetime.now(timezone.utc) - timedelta(hours=hours_ago):%Y%m%dT%H%M%SZ}"
                 path.write_text(re.sub(r"(?m)^id: \w+", f"id: {stamp}", path.read_text()))
 
@@ -803,10 +803,28 @@ class TeamTest(unittest.TestCase):
     def test_the_lead_writes_only_records_and_plans(self):
         self.join("Team Lead", "lead")
         self.join("AI Engineer", "engineer")
-        for path in (self.project / "app.py", "app.py", self.project / "_memory" / ".." / "app.py", self.project / "_memory2" / "a.md", self.base / "elsewhere.md"):
+        for path in (self.project / "app.py", "app.py", self.project / "_team" / ".." / "app.py", self.project / "_team2" / "a.md", self.base / "elsewhere.md"):
             self.assertEqual((self.use("Write", "lead", path), self.use("Edit", "lead", path), self.use("Write", "engineer", path)), ("deny", "deny", ""), path)
-        for path in (self.project / "_memory" / "auto" / "note.md", self.project / "plans" / "task.md", "plans/task.md"):
+        for path in (self.project / OWN / "auto" / "note.md", self.project / "plans" / "task.md", "plans/task.md"):
             self.assertEqual(self.use("Write", "lead", path), "", path)
+
+    def test_a_chat_from_before_the_move_keeps_its_role_and_is_sent_to_the_new_place(self):
+        old = self.project / "_memory"
+        old.mkdir()
+        (old / "format.json").write_text('{"schema": 1, "record_language": "English"}')
+        self.join("QA", "qa")
+        self.assertTrue((old / "team" / "qa.md").is_file())
+        subprocess.run([PYTHON, str(TEAM / "bin" / "team.py"), "name", "alpha"], check=True, capture_output=True, cwd=self.project, env=self.env)
+        note = old / "auto" / "MEMORY.md"
+        self.assertEqual([self.use(tool, chat, note) for tool in ("Read", "Write") for chat in ("qa", "no member")], [""] * 4)
+        self.mem("move")
+        for tool, chat, path in (("Read", "qa", note), ("Write", "no member", note), ("Edit", "qa", "_memory/auto/MEMORY.md")):
+            answer = self.hook("PreToolUse", chat, tool_name=tool, tool_input={"file_path": str(path)})
+            self.assertEqual(answer["permissionDecision"], "deny")
+            self.assertIn((self.project / "_team" / "teams" / "alpha" / "auto" / "MEMORY.md").as_posix(), answer["permissionDecisionReason"])
+        self.assertIn((self.project / "_team" / "decisions" / "a.md").as_posix(), str(self.hook("PreToolUse", "qa", tool_name="Read", tool_input={"file_path": str(old / "decisions" / "a.md")})))
+        self.assertEqual((self.use("Write", "qa", self.project / "_team" / "teams" / "alpha" / "auto" / "MEMORY.md"), self.use("Read", "qa", self.project / "app.py")), ("", ""))
+        self.assertIn("# You are QA", self.hook("SessionStart", "qa", source="resume")["additionalContext"])
 
     def test_gt_alone_owns_the_ground_truth(self):
         texts = {role: self.join(role, role)["additionalContext"] for role in ("GT", "AI Engineer")}

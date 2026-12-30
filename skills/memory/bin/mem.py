@@ -12,7 +12,10 @@ PLUGIN = Path(__file__).resolve().parent.parent
 VERSION = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 MEM_COMMAND = f'bash "{(PLUGIN / "bin" / "mem").as_posix()}"'
 SCHEMA = 1
-FOLDER = "_memory"
+NEW_FOLDER, OLD_FOLDER = "_team", "_memory"  # the old one counts until `move` is through
+OWN = ("auto", "local", "team")  # what belongs to one team alone: Claude's built-in memory, the state of the chats, the members
+MOVED_AWAY = "tests/tmp/55"  # where `move` puts the folder that does not count any more, whole
+SETTLE_SECONDS = 3  # a hook that started before the switch has written by then
 KINDS = {"decision": "decisions", "change": "changes", "handoff": "handoffs"}
 REQUIRED_LINE = {"decision": "Why:", "change": "Checked:", "handoff": "Next:"}
 LINKS = {"decision": "replaces", "handoff": "closes"}
@@ -64,11 +67,45 @@ def find_root(start: Path) -> Path:
         return start
     if start.name == ".claude":  # the harness of a project, never a project
         start = start.parent
-    return next((folder for folder in [start, *start.parents] if (folder / FOLDER / "format.json").is_file()), start)
+    return next((folder for folder in [start, *start.parents] if has_memory(folder)), start)
+
+
+def memory_folder(root: Path) -> Path:
+    is_moved = (root / NEW_FOLDER / "format.json").is_file() or not (root / OLD_FOLDER / "format.json").is_file()
+    return root / (NEW_FOLDER if is_moved else OLD_FOLDER)
+
+
+def has_memory(root: Path) -> bool:
+    return (memory_folder(root) / "format.json").is_file()
+
+
+def own_folder(root: Path) -> Path:
+    """The part of the memory that belongs to the team of this computer."""
+    memory = memory_folder(root)
+    if memory.name == OLD_FOLDER:
+        return memory
+    name = memory / "here.txt"
+    return memory / "teams" / (read_file(name).strip() if name.is_file() else {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux"))
+
+
+def new_place(root: Path, path: Path) -> "Path | None":
+    """Where a file of the old folder is since the move. None for every other file, and before the move."""
+    old = root / OLD_FOLDER
+    if old not in (path, *path.parents) or memory_folder(root).name == OLD_FOLDER:
+        return None
+    return root / NEW_FOLDER / to_new(path.relative_to(old), own_folder(root).name)
+
+
+def to_new(place: Path, team: str) -> Path:
+    return Path("teams", team, place) if place.parts[:1] and place.parts[0] in OWN else place
+
+
+def to_old(place: Path, team: str) -> Path:
+    return Path(*place.parts[2:]) if place.parts[:2] == ("teams", team) else place
 
 
 def is_allowed(root: Path) -> bool:
-    if (root / FOLDER / "format.json").is_file():
+    if has_memory(root):
         return True
     import tempfile  # slow to load, and every hook starts a new process
     config, temp = config_dir().resolve(), Path(tempfile.gettempdir()).resolve()
@@ -81,10 +118,12 @@ def config_dir() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
-def create_folder(memory: Path) -> bool:
-    is_new = not (memory / "format.json").exists()
-    for name in (*KINDS.values(), "auto", "local/chats", "local/summaries", "local/reports"):
-        (memory / name).mkdir(parents=True, exist_ok=True)
+def create_folder(root: Path) -> bool:
+    memory, own, is_new = memory_folder(root), own_folder(root), not has_memory(root)
+    for folder in (*(memory / name for name in KINDS.values()), *(own / name for name in ("auto", "local/chats", "local/summaries", "local/reports"))):
+        folder.mkdir(parents=True, exist_ok=True)
+    if own != memory and not (memory / "here.txt").exists():
+        replace_file(memory / "here.txt", own.name + "\n")
     write_once(memory / ".gitignore", "*\n")
     write_once(memory / "format.json", json.dumps({"schema": SCHEMA, "record_language": "English"}, indent=2) + "\n")
     return is_new
@@ -346,11 +385,11 @@ def synced_line(agreed: dict) -> str:
 def sync_with_github(root: Path, names: list = (), is_settled: bool = False, first: list = ()) -> list:
     """Brings these tasks in line with their Issues, or without names all of them, and takes in new Issues. Returns what happened, a line for each.
     The order is read for all tasks every time, and written only when there are tasks to put `first`."""
-    issues, lock = github(), root / FOLDER / "local" / "sync.lock"
+    issues, lock = github(), own_folder(root) / "local" / "sync.lock"
     if not take_lock(lock):
         return ["GitHub: another sync is running. The documents are saved, and the next sync takes them", *only_here(root, first)]
     try:
-        repository = issues.repository_of(root, read_format(root / FOLDER).get("tasks_repository", ""))
+        repository = issues.repository_of(root, read_format(memory_folder(root)).get("tasks_repository", ""))
         found = issues.fetch_all(root, repository)
         lines = follow_moved_issues(root, repository, found, names)
         lines += [] if names else take_new_issues(root, repository, found)
@@ -542,11 +581,11 @@ def merged_and_open(root: Path, task: dict) -> list:
 # --- built-in memory ---
 
 def connect_builtin_memory(root: Path, project: Path, transcript: str) -> str:
-    memory = root / FOLDER / "auto"
+    memory = own_folder(root) / "auto"
     path = project / ".claude" / "settings.local.json"
     settings = read_settings(project, path.name)
     current = settings.get("autoMemoryDirectory")
-    if current and not Path(current).as_posix().endswith(f"/{FOLDER}/auto"):
+    if current and not re.search(rf"/({OLD_FOLDER}|{NEW_FOLDER}/teams/[^/]+)/auto$", Path(current).as_posix()):
         return f"Built-in memory is set to another folder, {current}. It was left as it is."
     notes = import_old_memory(root, transcript)
     if not current or os.path.normcase(os.path.normpath(current)) != os.path.normcase(str(memory)):
@@ -573,7 +612,7 @@ def exclude_from_git(project: Path) -> None:
 
 def import_old_memory(root: Path, transcript: str) -> list:
     # Runs at every start: the first chat still writes to the old folder, and a locked file is picked up the next time.
-    memory, list_path = root / FOLDER / "auto", root / FOLDER / "local" / "imported.json"
+    memory, list_path = own_folder(root) / "auto", own_folder(root) / "local" / "imported.json"
     imported = json.loads(read_file(list_path)) if list_path.is_file() else {}
     folders = [Path(transcript).parent / "memory"] if transcript else []
     folders.append(config_dir() / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(root)) / "memory")
@@ -613,8 +652,14 @@ def lines_for(title: str, items: list) -> list:
     return [f"{title}:", *items[:SHOWN_ITEMS], *rest]
 
 
+def moving_lines(root: Path) -> list:
+    if memory_folder(root).name == OLD_FOLDER:
+        return [f"The memory is still in {OLD_FOLDER}. `{MEM_COMMAND} move` brings it to {NEW_FOLDER}, once. Run it only when the user or Team Lead says so."]
+    return [f"{OLD_FOLDER} is there again, because something still wrote to the old path. Run `{MEM_COMMAND} move`: it takes over what is new there."] if (root / OLD_FOLDER).exists() else []
+
+
 def digest(root: Path) -> str:
-    memory = root / FOLDER
+    memory = memory_folder(root)
     schema = read_format(memory).get("schema")
     language = read_format(memory).get("record_language", "English")
     if schema != SCHEMA:
@@ -636,21 +681,22 @@ def digest(root: Path) -> str:
         *([f"Ideas not planned yet: {ideas}"] if ideas else []),
         *lines_for("Task documents with a state that is not known", unknown),
         "These are titles only. Open the record before relying on one.",
+        *moving_lines(root),
         "Record with the memory:record skill, at once: a decision that also affects others, a change after it was checked, and a handoff before you stop and someone else continues.",
         f"Records are written in {language}. Replies to the user are in the user's language.",
     ])
 
 
-def card_path(memory: Path, session: str) -> Path:
-    return memory / "local" / "chats" / f"{session}.md"
+def card_path(root: Path, session: str) -> Path:
+    return own_folder(root) / "local" / "chats" / f"{session}.md"
 
 
-def earlier_in_this_chat(memory: Path, session: str) -> str:
-    path = card_path(memory, session)
+def earlier_in_this_chat(root: Path, session: str) -> str:
+    path = card_path(root, session)
     if not path.is_file():
         return ""
     card = parse(path)
-    summaries = sorted((memory / "local" / "summaries").glob(f"*-{session[:8]}.md"))
+    summaries = sorted((own_folder(root) / "local" / "summaries").glob(f"*-{session[:8]}.md"))
     last = f"\nSummary of an earlier compaction: {summaries[-1].as_posix()}" if summaries else ""
     return f"\n\n## This chat before (saved {card.get('updated', '?')})\n{card['body'].strip()[:CARD_CHARS]}{last}"
 
@@ -658,12 +704,11 @@ def earlier_in_this_chat(memory: Path, session: str) -> str:
 # --- hooks: they record and inform, and never block ---
 
 def on_session_start(event: dict, root: Path, project: Path) -> str:
-    memory = root / FOLDER
-    notes = ["The memory folder was created just now."] if create_folder(memory) else []
+    notes = ["The memory folder was created just now."] if create_folder(root) else []
     notes.append(connect_builtin_memory(root, project, event.get("transcript_path", "")))
     text = digest(root)
     if event.get("source") in ("resume", "compact"):
-        text += earlier_in_this_chat(memory, event["session_id"])
+        text += earlier_in_this_chat(root, event["session_id"])
     text = "\n".join([text, *filter(None, notes)])
     return text if len(text) <= START_TEXT_CHARS else f"{text[:START_TEXT_CHARS]}\n(cut here; the rest: {MEM_COMMAND} digest)"
 
@@ -671,7 +716,7 @@ def on_session_start(event: dict, root: Path, project: Path) -> str:
 def on_subagent_start(event: dict, root: Path, project: Path) -> str:
     if not event.get("agent_type"):
         return ""
-    text = (f"Project memory: {(root / FOLDER).as_posix()}. See past records with `{MEM_COMMAND} list decision` (or change, handoff). "
+    text = (f"Project memory: {memory_folder(root).as_posix()}. See past records with `{MEM_COMMAND} list decision` (or change, handoff). "
             "If you make a decision that also affects others, record it with the memory:record skill or name it in your report.")
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": text}})
 
@@ -680,21 +725,21 @@ def on_subagent_stop(event: dict, root: Path, project: Path) -> str:
     message = event.get("last_assistant_message")
     if event.get("agent_type") and message:
         fields = {"type": "report", "agent": event["agent_type"], "agent_id": event["agent_id"], "chat": event["session_id"], "updated": f"{now():%Y-%m-%dT%H:%M:%SZ}"}
-        replace_file(root / FOLDER / "local" / "reports" / f"{event['session_id'][:8]}-{event['agent_id']}.md", with_header(fields, message))
+        replace_file(own_folder(root) / "local" / "reports" / f"{event['session_id'][:8]}-{event['agent_id']}.md", with_header(fields, message))
     return ""
 
 
 def on_post_compact(event: dict, root: Path, project: Path) -> str:
     if event.get("compact_summary") and not event.get("agent_id"):
         fields = {"type": "summary", "chat": event["session_id"], "trigger": event.get("trigger")}
-        write_once(root / FOLDER / "local" / "summaries" / f"{now():%Y%m%dT%H%M%S%fZ}-{event['session_id'][:8]}.md", with_header(fields, event["compact_summary"]))
+        write_once(own_folder(root) / "local" / "summaries" / f"{now():%Y%m%dT%H%M%S%fZ}-{event['session_id'][:8]}.md", with_header(fields, event["compact_summary"]))
     return ""
 
 
 def on_stop(event: dict, root: Path, project: Path) -> str:
     fields = {"type": "chat", "chat": event["session_id"], "title": event.get("session_title"), "updated": f"{now():%Y-%m-%dT%H:%M:%SZ}",
               "folder": project.as_posix(), "transcript": event.get("transcript_path"), "memory_version": VERSION}
-    replace_file(card_path(root / FOLDER, event["session_id"]), with_header(fields, event.get("last_assistant_message") or "(no text)"))
+    replace_file(card_path(root, event["session_id"]), with_header(fields, event.get("last_assistant_message") or "(no text)"))
     return ""
 
 
@@ -709,7 +754,7 @@ def run_hook() -> None:
         root = find_root(project)
         if not is_allowed(root):
             return
-        if event["hook_event_name"] != "SessionStart" and not (root / FOLDER / "format.json").is_file():
+        if event["hook_event_name"] != "SessionStart" and not has_memory(root):
             return
         output = HOOKS[event["hook_event_name"]](event, root, project)
         if output:
@@ -724,12 +769,13 @@ def require_memory(root: Path, may_create: bool = False) -> Path:
     if not is_allowed(root):
         raise MemError(f"no memory folder is created in {root.as_posix()}")
     if may_create:
-        create_folder(root / FOLDER)
-    if not (root / FOLDER / "format.json").is_file():
+        create_folder(root)
+    memory = memory_folder(root)
+    if not has_memory(root):
         raise MemError(f"there is no memory folder in {root.as_posix()} yet; the first record creates it")
-    if read_format(root / FOLDER).get("schema") != SCHEMA:
-        raise MemError(f"{(root / FOLDER).as_posix()} has a structure version this component does not know")
-    return root / FOLDER
+    if read_format(memory).get("schema") != SCHEMA:
+        raise MemError(f"{memory.as_posix()} has a structure version this component does not know")
+    return memory
 
 
 def command_new(root: Path, options: "argparse.Namespace") -> None:
@@ -801,7 +847,8 @@ def command_repository(root: Path, options: "argparse.Namespace") -> None:
 def command_folders(root: Path, options: "argparse.Namespace") -> None:
     """For documents from a version before 0.4.0. The old file goes only after its copy was compared, so a move that broke off is finished by the next one."""
     import shutil  # slow to load, and every hook starts a new process
-    lock = require_memory(root) / "local" / "sync.lock"
+    require_memory(root)
+    lock = own_folder(root) / "local" / "sync.lock"
     if not take_lock(lock):
         raise MemError("a sync is running, so nothing was moved. Try again in a minute")
     try:
@@ -819,6 +866,69 @@ def command_folders(root: Path, options: "argparse.Namespace") -> None:
     finally:
         lock.unlink(missing_ok=True)
     print("done")
+
+
+def take_over(source: Path, target: Path, place, is_through: bool) -> int:
+    """Copies each file that the target does not have, or has in an older state, and returns how many. Zero says that all files were compared and none is missing."""
+    import shutil  # slow to load, and every hook starts a new process
+    count = 0
+    for old in sorted(path for path in source.rglob("*") if path.is_file()):
+        new = target / place(old.relative_to(source))
+        if old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
+            continue
+        try:
+            if new.is_file() and (new.read_bytes() == old.read_bytes() or new.stat().st_mtime_ns > old.stat().st_mtime_ns):
+                continue
+            new.parent.mkdir(parents=True, exist_ok=True)
+            part = new.with_name(f"{new.name}.{os.getpid()}.part")
+            shutil.copy2(old, part)  # keeps the time, which says later which of two files is newer
+            os.replace(part, new)
+            count += 1
+        except FileNotFoundError:  # a chat removed it a moment ago
+            continue
+        except PermissionError as error:
+            raise MemError(f"{error.filename} is open in another program. Nothing is lost: close it and run the same command again")
+    return count
+
+
+def command_move(root: Path, options: "argparse.Namespace") -> None:
+    """Chats go on writing during the move. They use the new folder as soon as format.json is in it, and on the way back the old one as soon as the new one is
+    away. What was written up to then, or by a hook that was still running, is taken over afterwards. So it can be run again after it broke off."""
+    source, target, place = (root / NEW_FOLDER, root / OLD_FOLDER, to_old) if options.back else (root / OLD_FOLDER, root / NEW_FOLDER, to_new)
+    require_memory(root)
+    if not source.is_dir():
+        print(f"nothing to do: the memory is in {memory_folder(root).as_posix()}")
+        return
+    name = root / NEW_FOLDER / "here.txt"
+    name = name if name.is_file() else source / "team" / "name.txt"
+    team = read_file(name).strip() if name.is_file() else ""
+    if not re.fullmatch(r"[\w-]{1,40}", team):
+        raise MemError(f"nothing was moved, because this team has no name, and its folder gets that name for good. Name it in one word with `team name <name>`, or write the word into {name.as_posix()}")
+    lock = own_folder(root) / "local" / "sync.lock"
+    if not take_lock(lock):
+        raise MemError("a sync or another move is running, so nothing was moved. Try again in a few minutes")
+    try:
+        while take_over(source, target, lambda path: place(path, team), is_through=False):
+            pass
+        if not options.back:
+            replace_file(target / "here.txt", team + "\n")
+        take_over(source, target, lambda path: place(path, team), is_through=True)  # brings format.json, and from then on the new folder counts
+    finally:
+        lock.unlink(missing_ok=True)
+    time.sleep(SETTLE_SECONDS)
+    late = take_over(source, target, lambda path: place(path, team), is_through=True)
+    away = root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%SZ}"
+    away.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        source.rename(away)
+    except OSError as error:
+        raise MemError(f"all files are in {target.as_posix()}. Only {source.as_posix()} could not be moved away: {error.strerror}. Close what holds it open and run the same command again")
+    late += take_over(away, target, lambda path: place(path, team), is_through=True)
+    count = sum(path.is_file() for path in target.rglob("*"))
+    print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before. {late} of them were written during the move.")
+    print(f"The folder from before is {away.as_posix()}, as it was. The other direction: {MEM_COMMAND} move{'' if options.back else ' --back'}")
+    if read_settings(root, "settings.local.json").get("autoMemoryDirectory"):
+        print(connect_builtin_memory(root, root, ""))
 
 
 def command_digest(root: Path, options: "argparse.Namespace") -> None:
@@ -845,7 +955,7 @@ def command_check(root: Path, options: "argparse.Namespace") -> None:
         problems += [f"{item['path'].as_posix()}: no readable header" for item in found if not item.get("id")]
         problems += [f"{item['path'].as_posix()}: points to a missing {kind}, {item[LINKS[kind]]}" for item in found
                      if item.get(LINKS.get(kind, "")) and not any(is_linked(other, [item[LINKS[kind]]]) for other in found)]
-    index = memory / "auto" / "MEMORY.md"
+    index = own_folder(root) / "auto" / "MEMORY.md"
     if index.is_file():
         size, count = index.stat().st_size, len(index.read_text(encoding="utf-8").splitlines())
         if count > INDEX_MAX_LINES or size > INDEX_MAX_BYTES:
@@ -884,13 +994,15 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     repository = commands.add_parser("repository", help="once on each computer, when the tasks are not in the repository of the project folder: name the one they are in")
     repository.add_argument("address", help="its full address, such as https://github.com/owner/name")
     commands.add_parser("folders", help="once, after an update from a version before 0.4.0: move each task document into a folder of its own")
+    move = commands.add_parser("move", help=f"once, after an update from a version before 0.5.0: bring the memory from {OLD_FOLDER} to {NEW_FOLDER}. Chats may stay open")
+    move.add_argument("--back", action="store_true", help=f"bring it back to {OLD_FOLDER}, with what was written since. Then install the version from before")
     commands.add_parser("digest", help="what a chat is told when it starts")
     commands.add_parser("changelog", help="a changelog built from the change records")
     commands.add_parser("check", help="broken links, unreadable records, an index that is too long")
     return parser.parse_args(arguments)
 
 
-COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "repository": command_repository, "folders": command_folders,
+COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "repository": command_repository, "folders": command_folders, "move": command_move,
             "digest": command_digest, "changelog": command_changelog, "check": command_check}
 
 
