@@ -475,7 +475,9 @@ def command_reviewed(root: Path, words: list) -> int:
     if version and not re.fullmatch(r"\d+(\.\d+)+", version):
         raise mem.MemError("name the version of Claude Code that was reviewed, such as: team reviewed 2.1.0")
     if version:
-        write_line(root, "harness-review.txt", f"{mem.now():%Y-%m-%dT%H:%MZ} Claude Code {version}")
+        started = split_stamp(root, "round.txt")[0]  # what is recorded while the round runs is new for the next one
+        since = datetime.fromisoformat(started).astimezone(timezone.utc) if started else mem.now()
+        write_line(root, "harness-review.txt", f"{since:%Y-%m-%dT%H:%MZ} Claude Code {version}")
     print(f"Last harness review: {read_line(root, 'harness-review.txt') or 'never'}")
     return 0
 
