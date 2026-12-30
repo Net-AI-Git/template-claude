@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -45,6 +45,7 @@ NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00: the user is asl
          "Security needs no question in these hours. Merge nothing into the main branch, and install nothing: save each install that waits as a handoff to "
          f"{LEAD}, titled `{SAVED_INSTALL} ...`. Then go on with other approved work. When there is none, end your turn with only this sentence, in the "
          "language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
+MORNING_SENT, MORNING_AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
 MORNING = "Good morning. This waited for the end of the night:"
 MORNING_WORK = ("Bring the user all the questions together. Install what waits to be installed, the way it is done by day. "
                 "The answer to a question that a member saved goes to that member, with the id of its record, and its task is in progress again. "
@@ -165,6 +166,14 @@ def saved_for_the_morning(root: Path) -> list:
     return [record for record in mem.active(root / mem.FOLDER, "handoff") if record["title"].startswith((SAVED_QUESTION, SAVED_INSTALL))]
 
 
+def is_morning_done(root: Path) -> bool:
+    """The prompt of the morning may arrive while Claude cannot be reached. So it counts only when Team Lead uses a tool after it."""
+    stamp = read_line(root, "morning.txt")
+    if stamp.startswith(MORNING_SENT):
+        return datetime.now() < datetime.fromisoformat(stamp.removeprefix(MORNING_SENT)) + timedelta(minutes=MORNING_AGAIN)
+    return stamp == date.today().isoformat()
+
+
 def due(root: Path, session: str) -> dict:
     """What the clock in hooks/clock.js does now in this chat: `close` ends an open question, `prompt` starts a turn."""
     if split_name(member_name(root, session))[0] != LEAD:
@@ -172,7 +181,7 @@ def due(root: Path, session: str) -> dict:
     if is_night():
         return {"close": NIGHT}
     saved = saved_for_the_morning(root)
-    if not saved or read_line(root, "morning.txt") == date.today().isoformat():
+    if not saved or is_morning_done(root):
         return {}
     return {"prompt": "\n".join([MORNING, *(f"- [{mem.short_id(record)}] {record['title']}" for record in saved), MORNING_WORK])}
 
@@ -546,7 +555,7 @@ def on_prompt(event: dict, root: Path) -> str:
     prompt = prompt[HOST_BLOCKS.match(prompt).end():]
     from_other_chat = prompt.startswith(OTHER_CHAT)
     if prompt.startswith(MORNING):  # written only when it arrived, so a prompt that got lost comes again a minute later
-        write_line(root, "morning.txt", date.today().isoformat())
+        write_line(root, "morning.txt", MORNING_SENT + datetime.now().isoformat())
     asked = None if from_other_chat else ROLE_LINE.match(prompt)
     if not asked:
         name = member_name(root, event["session_id"])
@@ -573,6 +582,8 @@ def on_tool(event: dict, root: Path) -> str:
         reason = ROLE_GIVEN.format(not_ready=NOT_READY.format(chat=chat_name(root, name)), lacks=" and ".join(what))
         return answer("PreToolUse", role_text(root, name) if "role text" in what else language_text(root), notice=lost_notice(root, name, what), refusal=reason)
     is_lead = split_name(name)[0] == LEAD
+    if is_lead and read_line(root, "morning.txt").startswith(MORNING_SENT):
+        write_line(root, "morning.txt", date.today().isoformat())
     if event["tool_name"] == "AskUserQuestion":
         if is_lead:
             return refuse(NIGHT) if is_night() else ""
