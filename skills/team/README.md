@@ -61,7 +61,7 @@ Delete this folder, and `_memory/team/`. Memory goes on without it. The chats st
 ## Known limits
 - Two projects whose folders have the same name also have the same chat names, and their messages can still reach the wrong team.
 - After a window reload a member sleeps until its tab is shown. Ask Team Lead to wake the team, or click the tab.
-- The clock of the quiet hours needs the tab of Team Lead to be open and awake. What the night saved comes when that tab opens again.
+- The clock of the quiet hours needs the tab of Team Lead to be open and awake. What the night saved comes when that tab opens again. When Claude cannot be reached at 08:00, it comes again every ten minutes until Team Lead answers.
 - A permission prompt at night still holds up the chat that it is in.
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
 - Not following that Stop hook needs Claude Code 2.1.287 or newer, and it does not work on an account of an organization: there Claude Code passes over this part of a component that a user installed. A member is then sent to the question window, is refused there, and loses a turn. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
