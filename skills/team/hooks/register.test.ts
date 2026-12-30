@@ -14,7 +14,7 @@ test('only the chat of a member is not sent to the question window', async ($, o
     return (await $.classic.Stop({ stop_hook_active: false })).block
   }
 
-  for (const [name, dropped] of [['QA', true], ['AI Engineer 2', true], ['Team Lead', false]] as const) {
+  for (const [name, dropped] of [['QA', true], ['AI Engineer 2', true], ['Team Lead', false], ['Task Manager', false]] as const) {
     context = start(name)
     await $.classic.SessionStart({ source: 'resume' })
     expect(await answers(ASK)).toBe(dropped ? undefined : ASK)

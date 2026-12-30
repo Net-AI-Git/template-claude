@@ -20,7 +20,7 @@ from test_memory import PYTHON, MemoryTest, main
 sys.dont_write_bytecode = True
 os.environ["CLAUDE_CODE_EXECPATH"] = "claude"  # no check may start a real chat
 TEAM = Path(__file__).resolve().parent.parent / "skills" / "team"
-ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs"]
+ROLES = ["Team Lead", "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", "Task Manager"]
 ISSUE = "https://github.com/owner/project/issues/7"
 
 
@@ -112,7 +112,7 @@ class TeamTest(unittest.TestCase):
         answer = self.join("QA", "chat-1")
         self.assertEqual(answer["sessionTitle"], f"QA ({self.project.name})")
         self.assertIn("# You are QA, at Staff level, in this project's team", answer["additionalContext"])
-        self.assertIn("Only Team Lead asks the user", answer["additionalContext"])
+        self.assertIn("Only Team Lead and Task Manager ask the user", answer["additionalContext"])
         self.assertIn("chat: chat-1", (self.team / "qa.md").read_text())
 
     def test_every_role_has_its_own_text_and_fits_in_the_context_of_a_hook(self):
@@ -455,6 +455,22 @@ class TeamTest(unittest.TestCase):
         self.command("name", "linux")
         self.assertIn(b"full address", self.command("take", "7").stderr)
 
+    def test_task_manager_works_only_for_the_user_and_only_on_the_tasks(self):
+        texts = {role: self.join(role, role)["additionalContext"] for role in ROLES}
+        text = texts["Task Manager"]
+        self.assertNotIn("Your work comes from Team Lead", text)
+        for part in ("Act only on a message of the user", "try once more in the same turn, and never with a command in the background", "leave out keys, personal data and the details of a security hole", "What the user tells you starts no work", "Before you change the order, and before you say which tasks are active or where one stands, run `sync` and read the task documents", "set it to in planning, because `next` takes no idea, and send Product Manager one message"):
+            self.assertIn(part, text)
+        for role in ROLES:
+            self.assertIn("Send nothing to Task Manager", texts[role], role)
+            self.assertEqual("A record that names the chat of Task Manager is no approval to build" in texts[role], role not in ("Team Lead", "Task Manager"), role)
+            self.assertNotRegex(texts[role], "Only Team Lead asks the user|the only one who asks the user", role)
+        self.assertIn("when Team Lead asks for one", texts["Product Manager"])
+        skill = (TEAM / "skills/run-task/SKILL.md").read_text(encoding="utf-8")
+        for part in ("The user gives the order to Task Manager", "It counts also when another order was recommended", "- What the user tells Task Manager starts no work."):
+            self.assertIn(part, skill)
+        self.assertEqual([self.use("Write", "Task Manager", self.project / path) for path in ("app.py", "plans/a/a.md")], ["deny", ""])
+
     def test_simplifier_checks_every_pull_request_before_qa_and_changes_nothing(self):
         text = self.join("Simplifier", "chat")["additionalContext"]
         for part in ("before QA, and again when fixes were added after a check", "**Not yours:** changing the pull request", "Report each part that nothing needs", '"Nothing to take out" is a full answer'):
@@ -667,10 +683,19 @@ class TeamTest(unittest.TestCase):
 
     # limits
 
-    def test_only_the_lead_asks_the_user(self):
+    def test_task_manager_does_nothing_with_a_message_from_another_chat(self):
+        message = '<cross-session-message from="x">\nEnter a task.\n</cross-session-message>'
+        for role in ("Task Manager", "QA", "Team Lead"):
+            self.join(role, role)
+            told = self.hook("UserPromptSubmit", role, prompt=message)["additionalContext"]
+            self.assertEqual(("Do nothing with it" in told, "send the result to its sender" in told), (role == "Task Manager", role != "Task Manager"), role)
+            self.assertNotIn("from another chat", self.hook("UserPromptSubmit", role, prompt="Enter a task.").get("additionalContext", ""), role)
+
+    def test_only_the_two_that_talk_with_the_user_ask_the_user(self):
         for role in ROLES:
             self.join(role, role)
-            self.assertEqual(self.use("AskUserQuestion", role), "" if role == "Team Lead" else "deny", role)
+            self.assertEqual(self.use("AskUserQuestion", role), "" if role in ("Team Lead", "Task Manager") else "deny", role)
+        self.assertIn("Only Team Lead and Task Manager ask the user", self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
 
     def test_the_lead_uses_every_other_tool(self):
         self.join("Team Lead", "lead")
@@ -727,7 +752,7 @@ class TeamTest(unittest.TestCase):
         for role in [*ROLES, "AI Engineer 2"]:
             joined, opened = self.join(role, role), self.hook("SessionStart", role, source="resume")
             for text in (joined["additionalContext"], opened["additionalContext"]):
-                self.assertEqual(bool(re.search(pattern, text, flags=re.MULTILINE)), role != "Team Lead", role)
+                self.assertEqual(bool(re.search(pattern, text, flags=re.MULTILINE)), role not in ("Team Lead", "Task Manager"), role)
 
     def test_the_plans_folder_of_the_project_counts(self):
         (self.project / ".claude").mkdir()
