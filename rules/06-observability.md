@@ -68,7 +68,7 @@ def run_feature(state: dict) -> dict | None:
 > Why: a dashboard filters and groups only by separate, short span attributes. A value buried inside the input/output JSON can be read, never aggregated.
 
 - Anything a dashboard filters or groups by is written with `ObservabilityRepository.set_attributes({...})`, inside the decorated function.
-- Keys are written without the prefix; the repository adds `geo_agent.` (`{"result.count": 0}` → `geo_agent.result.count`).
+- Keys are written without the prefix; the repository adds `ai_service.` (`{"result.count": 0}` → `ai_service.result.count`).
 - One key always carries one type — a count is always an int.
 - A result of nothing writes its count, so "nothing to do" reads apart from "failed to find" (`05` Section 3): `{"result.count": 0}`.
 - A safe default that was returned writes why: `{"fallback.used": True, "fallback.reason": "..."}`.

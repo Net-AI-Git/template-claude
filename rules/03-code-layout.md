@@ -14,8 +14,11 @@ paths:
 
 > Why flat: a feature's blast radius must be readable from the file tree alone. One predictable path per artifact means a reviewer finds any feature without searching, and deleting a feature touches a known, finite set of files.
 
-- Services: `services/<feature_name>_service.py` — one file per feature, directly in `services/`. Module-level functions, no class. The entry point is `run_<feature_name>(state)`; a **flow function** that orchestrates several services rather than belonging to one is named `<flow_name>_flow`.
-- **One scope per file.** A file may hold more than one function — or, in `repositories/`, more than one class — when they belong to the same scope and are read together. Splitting a scope across files to satisfy a count makes the reader open three files to follow one flow — that is worse than the thing it avoids. Two things that are not read together belong in two files.
+- Services: `services/<feature_name>_service.py` — one file per feature, directly in `services/`. A **flow function** that orchestrates several services rather than belonging to one is named `<flow_name>_flow`.
+  - A service is module-level functions. Use a class when several functions would otherwise pass the same data or dependencies to each other, or when one contract has several implementations: `__init__` takes what they share, and the methods use it through `self`.
+  - The entry point stays the function `run_<feature_name>(state)`. It creates the object for one run, and an object that changes is never shared between requests.
+  - A class that keeps nothing, or has only static methods, is written as functions.
+- **One scope per file.** A file may hold more than one function — or more than one class — when they belong to the same scope and are read together. Splitting a scope across files to satisfy a count makes the reader open three files to follow one flow — that is worse than the thing it avoids. Two things that are not read together belong in two files.
 - LLM: `repositories/llm_repository.py` — one per service, shared by every feature.
 - MCP tools: `tools/mcp_tools.py` — one per service, holding the server and every tool ([`19-tools.md`](19-tools.md)).
 - Agents: `agents/<agent>_graph.py` and `agents/<agent>_nodes.py` — two files per agent ([`20-agents.md`](20-agents.md)).
@@ -23,16 +26,16 @@ paths:
 - Shared infra: `mcp_repository.py`, `checkpoint_repository.py`, `redis_repository.py`, `observability_repository.py`, `tracing_repository.py`, `logging_repository.py` in `repositories/`.
 - Pydantic schemas: every `BaseModel` lives under `schemas/` — never beside the code that uses it, never inside a repository, service or route. How that directory splits into files is [`14-schemas.md`](14-schemas.md).
 - Do NOT create subdirectories per feature. Feature files are self-contained — all logic stays in its own file(s).
-- New feature scope: new service file + new prompt file in `prompts/` (if LLM) + new response model class in `schemas/llm_responses.py` (if LLM) + new methods in the DB repo (if needed) + new constants in `conts.py` (if needed) + one tool in `tools/mcp_tools.py` and its result model in `schemas/tool_results.py` (if exposed to agents) + one call in orchestrator. NO other files modified.
+- New feature scope: new service file + new prompt file in `prompts/` (if LLM) + new response model class in `schemas/llm_responses.py` (if LLM) + new methods in the DB repo (if needed) + new repository file (if it needs an external system that has none) + new constants in `conts.py` (if needed) + one tool in `tools/mcp_tools.py` and its result model in `schemas/tool_results.py` (if exposed to agents) + one call in orchestrator. NO other files modified.
 
 ## SECTION 2: NAMING CONVENTIONS
 
 > Why names must be self-explaining: this codebase carries no comments or docstrings ([`04-code-quality.md`](04-code-quality.md) Section 5), so the name is the only thing telling the next reader what an artifact does. `feature_10` forces a hunt through Jira to answer a question the name should have answered.
 
-- Classes — `repositories/` and `schemas/` only: `DbRepository`, `LlmRepository`. A service has no class.
-- In a repository the class names the moving part and the method names the action; in a service the function name carries both. A bare verb is not enough — `extract` says nothing, `extract_identity_from_statement_line` says what and from where. Repeating a word from the class name is fine when it makes the action readable.
+- A repository class is named by its moving part, such as `DbRepository` and `LlmRepository`; a service class by what it does, such as `StatementMatcher`.
+- In a class the method names the action; the name of a service function carries both. A bare verb is not enough — `extract` says nothing, `extract_identity_from_statement_line` says what and from where. Repeating a word from the class name is fine when it makes the action readable.
 - Features named by purpose only — never by number (`feature_10` → `<meaningful_name>`).
-- Functions and variables MUST NOT start with `_`. Functions MUST have descriptive, meaningful names that convey their purpose.
+- Functions and variables MUST NOT start with `_`, except Python's own, such as `__init__`. Functions MUST have descriptive, meaningful names that convey their purpose.
 - A boolean is named by the question it answers, with one of four prefixes and no other:
 
   | Prefix | Answers | Example |
@@ -76,6 +79,6 @@ paths:
 
 - Entry-point: `run_<feature_name>(state)` — MUST be the LAST function in the file.
 - The `run_` prefix marks the entry point and nothing else. Every helper above it is named per Section 2.
-- Contains zero inline logic — only calls sub-functions sequentially (readable "table of contents"), and no conditionals beyond simple gating.
-- All helpers defined above it. Max 2 levels deep. No deep chains `A→B→C→D` — flatten. Each sub-function does one complete, self-contained piece of work.
+- Contains zero inline logic — only creates the service class, if there is one, and calls sub-functions sequentially (readable "table of contents"), and no conditionals beyond simple gating.
+- All helpers, and the service class if there is one, are defined above it. Max 2 levels deep. No deep chains `A→B→C→D` — flatten. Each sub-function does one complete, self-contained piece of work.
 - Callers import the entry point by name: `from ..services.<feature_name>_service import run_<feature_name>`. Only the entry point is ever imported — the helpers above it stay private to the file.

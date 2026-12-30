@@ -39,7 +39,7 @@ paths:
 
 > Why entry points absorb their failures: the orchestrator runs several independent features per flow. One feature's exception must cost that feature only — it is already logged as ERROR, so the flow continues and the remaining features still complete.
 
-- Service entry-point methods return safe defaults on error (`[]`, `""`, `{}`, `None`) — NEVER re-raise.
+- Service entry-point functions return safe defaults on error (`[]`, `""`, `{}`, `None`) — NEVER re-raise.
 - **Exception:** an entry point called from an MCP tool raises `ToolError` with an actionable message instead ([`19-tools.md`](19-tools.md) Section 4).
 - Single feature failure MUST NOT crash the entire processing flow.
 
@@ -60,7 +60,6 @@ def perform_main_flow(state: dict) -> None:
     return
 
 # Returns a value — the safe default is assigned before the try, so an error returns it untouched
-@staticmethod
 @ObservabilityRepository.trace
 def run_feature(state: dict) -> FeatureNameResponse | None:
     feature_result = None
