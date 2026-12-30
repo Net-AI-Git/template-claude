@@ -59,8 +59,11 @@ class Chat:
     """One turn of a chat, from the user's message to the review."""
 
     def __init__(self, name, cwd=PROJECT):
-        self.event = {"session_id": name, "cwd": str(cwd)}
+        self.event = {"session_id": name, "cwd": str(cwd), "prompt": "a message of the user"}
         hook.baseline(self.event)
+
+    def background_command_ends(self):
+        hook.baseline({**self.event, "prompt": "<task-notification>\n<task-id>b1</task-id>"})
 
     def write(self, folder, name):  # with the Write tool, by its full path
         with contextlib.redirect_stdout(io.StringIO()):
@@ -160,6 +163,28 @@ class ReviewTest(unittest.TestCase):
         chat.answers_the_reviewers_twice()
         chat.write(TREES / "one", "b.py")
         self.assertEqual(chat.reviewed(), {})
+
+    def test_a_background_command_that_ends_after_the_correction_brings_no_third_round(self):
+        chat = Chat("n")
+        chat.answers_the_reviewers_twice()
+        chat.write(TREES / "one", "b.py")
+        chat.background_command_ends()
+        self.assertEqual(chat.reviewed(), {})
+
+    def test_a_background_command_that_ends_before_the_correction_brings_no_third_round(self):
+        chat = Chat("o")
+        chat.answers_the_reviewers_twice()
+        chat.background_command_ends()
+        chat.write(TREES / "one", "b.py")
+        self.assertEqual(chat.reviewed(), {})
+
+    def test_a_background_command_that_ends_after_the_turn_starts_the_count_again(self):
+        chat = Chat("p")
+        chat.answers_the_reviewers_twice()
+        self.assertEqual(chat.reviewed(), {})
+        chat.background_command_ends()  # and another Stop hook kept the chat going, so `stop_hook_active` is still true
+        chat.write(TREES / "one", "b.py")
+        self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/b.py"})
 
     def test_a_chat_that_ends_its_turn_on_another_drive_still_gets_what_it_wrote(self):
         for place in ("Q:\\elsewhere", "\\\\server\\share\\folder"):
