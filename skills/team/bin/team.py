@@ -578,8 +578,8 @@ def on_tool(event: dict, root: Path) -> str:
         reason = ROLE_GIVEN.format(not_ready=NOT_READY.format(chat=chat_name(root, name)), lacks=" and ".join(what))
         return answer("PreToolUse", role_text(root, name) if "role text" in what else language_text(root), notice=lost_notice(root, name, what), refusal=reason)
     is_lead = split_name(name)[0] == LEAD
-    if is_lead and read_line(root, "morning.txt").startswith(MORNING_SENT):
-        write_line(root, "morning.txt", date.today().isoformat())
+    if is_lead and (stamp := read_line(root, "morning.txt")).startswith(MORNING_SENT):
+        write_line(root, "morning.txt", stamp.removeprefix(MORNING_SENT).split("T")[0])  # the day of the message, also when the answer came after midnight
     if event["tool_name"] == "AskUserQuestion":
         if is_lead:
             return refuse(NIGHT) if is_night() else ""
