@@ -56,7 +56,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
 | `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `round.txt`: when the last regular round started. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
+| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the start of the last round with a harness review, and the version it reviewed. `round.txt`: when the last regular round started. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, and `team language <language>` changes the language of the chats.
 

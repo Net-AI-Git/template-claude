@@ -431,6 +431,17 @@ class TeamTest(unittest.TestCase):
         for role in ("Team Lead", "Harness Engineer"):
             self.assertNotIn("harness review is due", self.join(role, role)["additionalContext"], "it comes only with the round")
 
+    def test_a_review_counts_from_the_start_of_its_round(self):
+        """What is recorded while a round runs is new for the next one."""
+        self.join("Team Lead", "lead")
+        self.command("reviewed", "2.1.300")
+        before = self.command("reviewed").stdout
+        self.hook("PostToolUse", "lead", tool_name="Workflow", tool_input={"name": "team:night-round"})
+        self.assertEqual(self.command("reviewed").stdout, before, "a round whose review failed moves nothing")
+        self.env["TZ"] = "XXX-2"
+        (self.team / "round.txt").write_text("2026-12-30T23:00:20")
+        self.assertIn(b": 2026-12-30T21:00Z Claude Code 2.1.301\n", self.command("reviewed", "2.1.301").stdout)
+
     def round_is_due(self, now, stamp):
         module = self.component()
         (self.team / "round.txt").write_text(stamp)
@@ -495,6 +506,8 @@ class TeamTest(unittest.TestCase):
         self.assertIn(f"`{module.SAVED_QUESTION} ", script.replace("\\", ""))
         agents = re.findall(r"^    options: \{ agentType: '(\w+):([\w-]+)' \},$", script, flags=re.MULTILINE)
         self.assertEqual(len(agents), len(phases), "a step without its own agent has every tool of Team Lead")
+        self.assertRegex(script, r"new_rejections: list\('Each record since the last review ", "a rejection comes once, and not in every round")
+        self.assertRegex(script, r"(?m)^- ..new_rejections.. goes into the same message.* only this once")
         for component, agent in agents:
             tools = re.search(r"^tools: (.+)$", (TEAM.parent / component / "agents" / f"{agent}.md").read_text(encoding="utf-8"), flags=re.MULTILINE)[1]
             self.assertNotRegex(tools, r"SendMessage|Agent|mcp|\*", agent)
