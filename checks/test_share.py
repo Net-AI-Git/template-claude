@@ -322,6 +322,15 @@ class ShareTest(unittest.TestCase):
         self.assertIn("Everything is there", self.mem("share", URL))
         self.assertEqual(set(self.there()) - set(before), {f"decisions/{name}"})
 
+    def test_it_can_be_stopped_and_started_again(self):
+        self.connected()
+        before = self.there()
+        self.git(self.team, "config", "--unset", "memory.project")
+        name = self.decide("Meanwhile").name
+        self.assertEqual((self.turn(), self.there()), ("", before))
+        self.assertIn("Everything is there", self.mem("share", URL))
+        self.assertIn(f"decisions/{name}", self.there())
+
     # when something goes wrong
 
     def test_without_a_network_the_work_goes_on(self):

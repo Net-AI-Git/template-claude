@@ -44,7 +44,24 @@ The folder was named `_memory/` before. After the update everything goes on ther
 | `_team/format.json` | Structure version, and the language of the records | Created once; the language may be changed. Also the repository of the tasks, when it was named |
 | `plans/<name>/<name>.md` | The document of one task: state, place in the queue, Issue. Everything else about the task sits beside it | Chats, the user, and the sync with GitHub |
 
-`_team/` is kept out of git.
+`_team/` is kept out of the repository of the project. It can have a private one of its own.
+
+## Keep it in a private repository
+So that nothing is lost with the computer. Create an empty private repository for this project, then once in the project folder:
+
+`bash .claude/skills/memory/bin/mem share https://github.com/owner/name`
+
+From then on, the end of every turn pushes what changed, in the background. `share` without an address does it at once and says what is not there. It needs the `git` and `gh` programs, with `gh` logged in to an account that may write there.
+
+- **Everything in `_team/` goes up** except the last answer of each chat and the files that control a run, such as a lock. Everybody who can read the repository can read the summaries of the chats.
+- **Only a private repository.** GitHub is asked before every push. When the repository became public, nothing more is pushed.
+- **Passwords and keys:** every changed file and its name are searched before the push. One with a hit stays here, and the rest goes up. The search knows the usual forms. It does not find a password in plain words, and a file name is searched only for keys, not for passwords.
+- **One repository for one project.** One that holds something else is refused. A copy of the project does not push until it has a repository of its own. After a project was moved, run the command again.
+- **What is not there** is said once to the chat whose turn ended, and at the start of every chat until it is settled. Without a network the work goes on, and the next turn with a network brings all of it.
+- Only one computer. What another one pushed is not read, and nothing is pushed over it.
+
+**Get it back** on a new computer: clone the repository into the project folder as `_team`. When the team had a name of its own, write it into `_team/here.txt`. Then run the command above.
+**Stop it:** `git -C _team config --unset memory.project`. The files stay here, and what is on GitHub stays there. The command above starts it again.
 
 ## What it does by itself
 At the start of a chat and after compaction it shows open handoffs, the latest decisions, and the open tasks in their order with the one that comes next. It never blocks a chat, and it says so when something failed.
