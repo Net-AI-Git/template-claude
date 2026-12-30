@@ -58,7 +58,9 @@ class LevelsTest(unittest.TestCase):
 
     def test_the_texts_say_where_the_table_is(self):
         for role in ROLES:
-            self.assertIn(f"`{(TEAM / 'levels.md').as_posix()}`", self.join(role, f"chat-{role}")["additionalContext"], role)
+            text = self.join(role, f"chat-{role}")["additionalContext"]
+            names_it = f"`{(TEAM / 'levels.md').as_posix()}`" in text
+            self.assertEqual(names_it, role != "Task Manager", role)  # it gets no brief and starts no agents: its level comes from its row
 
     def level(self, chat):
         result = subprocess.run([PYTHON, str(TEAM / "bin" / "team.py"), "level", chat], capture_output=True, text=True, cwd=HARNESS,
