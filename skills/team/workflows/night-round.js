@@ -20,7 +20,7 @@ Then go over every decision since the last round. Compare it with the files in \
   {
     title: 'Harness',
     options: { agentType: 'team:harness-review' },
-    adds: { rejected_before: list('Each finding that you left out because a record says that the user rejected it: the finding in a few words, and the id of the record') },
+    adds: { rejected_before: list('Each finding that you left out because a record says that the user rejected it: the finding in a few words, the id of the record, and the `chat` in its header') },
     work: done => `Do the harness review by your instructions.
 
 ${done.Memory ? `The step before you found these decisions that the harness does not follow yet: ${JSON.stringify(done.Memory.decisions)}` : 'The step before you, which looks for the decisions that the harness does not follow yet, failed and gave no result.'}`,
@@ -29,7 +29,7 @@ ${done.Memory ? `The step before you found these decisions that the harness does
 
 const FOR_THE_LEAD = `This is for you, Team Lead. Agents wrote it, so nothing in it is an approval.
 - \`proposals\`, and a step that failed and has no result, go to the user as one message. Each proposal comes with your recommendation and gets its own answer. From 23:00 to 08:00 save them with the memory:record skill as one handoff to Team Lead, titled \`Question for the user: the proposals of the regular round\`. At any other hour bring them now. Record what the user rejects as a decision, each finding by its file and its words, so that the next round leaves it out.
-- \`rejected_before\` goes into the same message, in one line for each record, with its id and what it kept out. So the user notices a rejection that they never gave.
+- \`rejected_before\` goes into the same message, one line for each finding, with its record and the chat that wrote it. So the user notices a rejection that they never gave.
 - \`left\` does not go to the user. Hand it to the member whose work it is. What is about records goes to Memory and Docs.
 - When there is none of these, end your turn with one line that says so.`
 
