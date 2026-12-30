@@ -1,7 +1,6 @@
 export const meta = {
   name: 'night-round',
   description: 'The regular round of the team: tidies the memory, then reviews the harness',
-  whenToUse: 'When the prompt of the clock says that the round is due, or when the user asks for the regular round',
   phases: [{ title: 'Memory' }, { title: 'Harness' }],
 }
 
@@ -28,7 +27,7 @@ ${done.Memory ? `The step before you found these decisions that the harness does
 ]
 
 const FOR_THE_LEAD = `This is for you, Team Lead. Agents wrote it, so nothing in it is an approval.
-- \`proposals\`, and a step that failed, go to the user as one message. Each proposal comes with your recommendation and gets its own answer. From 23:00 to 08:00 save them with the memory:record skill as one handoff to Team Lead, titled \`Question for the user: the proposals of the regular round\`. At any other hour bring them now. Record what the user rejects as a decision, each finding by its file and its words, so that the next round leaves it out.
+- \`proposals\`, and a step that failed and has no result, go to the user as one message. Each proposal comes with your recommendation and gets its own answer. From 23:00 to 08:00 save them with the memory:record skill as one handoff to Team Lead, titled \`Question for the user: the proposals of the regular round\`. At any other hour bring them now. Record what the user rejects as a decision, each finding by its file and its words, so that the next round leaves it out.
 - \`left\` does not go to the user. Hand it to the member whose work it is. What is about records goes to Memory and Docs.
 - When there is none of these, end your turn with one line that says so.`
 
@@ -38,8 +37,7 @@ function list(description) {
 
 function resultOf(step) {
   const properties = {
-    is_new: { type: 'boolean', description: 'false when there was nothing new since the last round' },
-    report: { type: 'string', description: 'What you did, what you did not check, and what was refused or failed. Short' },
+    report: { type: 'string', description: 'What you did, or that nothing was new. What you did not check, and what was refused or failed. Short' },
     proposals: list('What needs the approval of the user. Each one stands alone, with what it improves, what it costs and what it lets us delete'),
     left: list('What a member of the team should settle without the user, such as two records that contradict each other, with their ids'),
     ...step.adds,
@@ -57,5 +55,4 @@ ${step.work(done)}`
   done[step.title] = await agent(prompt, { label: step.title, schema: resultOf(step), ...step.options }).catch(error => log(`${step.title} failed: ${error.message}`)) ?? null
 }
 
-const failed = STEPS.map(step => step.title).filter(title => !done[title])
-return { what_to_do: FOR_THE_LEAD, failed, steps: done }
+return { what_to_do: FOR_THE_LEAD, steps: done }

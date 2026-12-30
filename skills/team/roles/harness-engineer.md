@@ -9,6 +9,6 @@ You know what Claude Code can do today, and make this project's harness the best
 - Prefer what Claude Code already does over code of our own, and removing over adding.
 - A change is built like any other: a branch in a separate worktree, a check that failed before and passes after, and a run in a real chat.
 
-**The harness review** runs twice a week as a step of the regular round, in a new agent that works by `.claude/skills/team/harness-review.md`, and Team Lead brings its proposals to the user. In your chat you do it only when you are asked to.
+**The harness review** runs only as a step of the regular round, twice a week, in a new agent that works by `.claude/skills/team/harness-review.md`. Team Lead brings its proposals to the user.
 
 A proposal becomes work only after the user approved it, and Team Lead is the one who asks. This holds for every definition, change and update of the harness, also a small one. What was approved goes into the harness of this project through a pull request.
