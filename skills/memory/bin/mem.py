@@ -31,6 +31,7 @@ INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000
 NOT_SYNCED = "GitHub: nothing was synced"
 ORDER_NOT_SAVED = "The new order was not saved on GitHub, and the next sync takes the one that stands there. Run next again"
 SYNC_LOCK_SECONDS = 600  # a sync that broke off must not stop the next ones for good
+PUSH_WAIT_SECONDS = 60  # what was written while another chat pushed must not wait for the next turn
 
 
 class MemError(Exception):
@@ -130,7 +131,7 @@ def create_folder(root: Path) -> bool:
     if own != memory and not (memory / "here.txt").exists():
         replace_file(memory / "here.txt", own.name + "\n")
     for folder in (root / NEW_FOLDER, root / OLD_FOLDER):  # the second one is there again when something wrote to the old path
-        if folder.is_dir() and os.access(folder, os.W_OK | os.X_OK):
+        if folder.is_dir() and not folder.is_symlink() and os.access(folder, os.W_OK | os.X_OK):
             write_once(folder / ".gitignore", "*\n")
     write_once(memory / "format.json", json.dumps({"schema": SCHEMA, "record_language": "English"}, indent=2) + "\n")
     return is_new
@@ -364,13 +365,16 @@ def new_task(root: Path, title: str, body: str, **fields: str) -> Path:
 
 # --- tasks and their GitHub Issues. Each document keeps, in `synced:`, what both sides last agreed on ---
 
-def github():
+def load(name: str):
     folder = str(PLUGIN / "bin")
     if folder not in sys.path:  # python -I leaves it out
         sys.path.insert(0, folder)
     sys.dont_write_bytecode = True
-    import issues
-    return issues
+    return __import__(name)
+
+
+def github():
+    return load("issues")
 
 
 def split_body(task: dict) -> tuple:
@@ -611,9 +615,8 @@ def connect_builtin_memory(root: Path, project: Path, transcript: str) -> str:
     return "\n".join(notes)
 
 
-def exclude_from_git(project: Path) -> None:
+def exclude_from_git(project: Path, line: str = "/.claude/settings.local.json") -> None:
     exclude = project / ".git" / "info" / "exclude"
-    line = "/.claude/settings.local.json"
     if exclude.is_file() and line not in exclude.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             with open(exclude, "a", encoding="utf-8", newline="\n") as handle:
@@ -653,6 +656,41 @@ def import_old_memory(root: Path, transcript: str) -> list:
         replace_file(list_path, json.dumps(imported, indent=2, ensure_ascii=False) + "\n")
     notes = [f"{copied} files of the built-in memory were copied here from the old folder; the originals were not touched."] if copied else []
     return notes + (["Built-in memory files that need attention:", *problems] if problems else [])
+
+
+# --- the private repository of the memory folder ---
+
+def not_pushed(root: Path) -> Path:
+    return own_folder(root) / "local" / "not-pushed.txt"
+
+
+def push_memory(root: Path, wait: int = 0) -> "list | None":
+    """Returns a line for each thing that is not on GitHub, and what is new among them is known by the file they are kept in. None: another chat pushes."""
+    lock = own_folder(root) / "local" / "push.lock"
+    while not take_lock(lock):
+        if wait <= 0:
+            return None
+        time.sleep(1)
+        wait -= 1
+    try:
+        lines = load("share").send(memory_folder(root), own_folder(root).name)
+        replace_file(not_pushed(root), "".join(f"{line}\n" for line in lines))
+        return lines
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def is_shared(root: Path) -> bool:
+    return memory_folder(root).name == NEW_FOLDER and (memory_folder(root) / ".git").exists() and load("share").is_connected(memory_folder(root))
+
+
+def push_after_turn(event: dict, root: Path, project: Path) -> str:
+    """In the background. Claude Code gives the line to the chat with its next message; the same one is not said again before the next chat starts."""
+    if not is_shared(root):
+        return ""
+    before = read_file(not_pushed(root)) if not_pushed(root).is_file() else ""
+    new = [line for line in push_memory(root, PUSH_WAIT_SECONDS) or [] if line not in before.splitlines()]
+    return json.dumps({"systemMessage": "\n".join(["The memory and its private repository:", *new])}) if new else ""
 
 
 # --- what a chat is told ---
@@ -696,6 +734,7 @@ def digest(root: Path) -> str:
         *lines_for("Task documents with a state that is not known", unknown),
         "These are titles only. Open the record before relying on one.",
         *moving_lines(root),
+        *(read_file(not_pushed(root)).splitlines()[:SHOWN_ITEMS] if not_pushed(root).is_file() else []),
         "Record with the memory:record skill, at once: a decision that also affects others, a change after it was checked, and a handoff before you stop and someone else continues.",
         f"Records are written in {language}. Replies to the user are in the user's language.",
     ])
@@ -761,7 +800,7 @@ HOOKS = {"SessionStart": on_session_start, "SubagentStart": on_subagent_start, "
          "PostCompact": on_post_compact, "Stop": on_stop}
 
 
-def run_hook() -> None:
+def run_hook(is_push: bool) -> None:
     try:
         event = json.load(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"))
         project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event["cwd"]).resolve()
@@ -770,7 +809,7 @@ def run_hook() -> None:
             return
         if event["hook_event_name"] != "SessionStart" and not has_memory(root):
             return
-        output = HOOKS[event["hook_event_name"]](event, root, project)
+        output = (push_after_turn if is_push else HOOKS[event["hook_event_name"]])(event, root, project)
         if output:
             print(output)
     except Exception as error:
@@ -858,6 +897,25 @@ def command_repository(root: Path, options: "argparse.Namespace") -> None:
     print(f"The tasks of this project are in {address}, on this computer. The next sync goes there")
 
 
+def command_share(root: Path, options: "argparse.Namespace") -> None:
+    memory, share, issues = require_memory(root), load("share"), github()
+    if memory.name != NEW_FOLDER or memory.is_symlink():
+        raise MemError(f"only a folder {NEW_FOLDER} in the project itself is pushed, and this memory is in {memory.resolve().as_posix()}")
+    if options.address:
+        try:
+            address = share.connect(memory, options.address)
+        except (share.ShareError, issues.GitHubError) as error:
+            raise MemError(f"{error}. Nothing was changed, and nothing was pushed")
+        write_once(memory / ".gitattributes", "* -text\n")  # Windows would change the line ends
+        for folder in (NEW_FOLDER, OLD_FOLDER):  # else git in the project lists it as a repository inside this one
+            exclude_from_git(root, f"/{folder}/")
+        print(f"The memory of this project goes to {address}")
+    elif not is_shared(root):
+        raise MemError("the memory has no private repository yet. Name it once: share <address>")
+    lines = push_memory(root, PUSH_WAIT_SECONDS)
+    print("Another chat is pushing. The next turn brings the rest" if lines is None else "\n".join(lines) or "Everything is there")
+
+
 def command_folders(root: Path, options: "argparse.Namespace") -> None:
     """For documents from a version before 0.4.0. The old file goes only after its copy was compared, so a move that broke off is finished by the next one."""
     import shutil  # slow to load, and every hook starts a new process
@@ -886,8 +944,9 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
     """Copies each file that the target does not have, or that changed since this move copied it, by the times in `copied`. When both sides changed, the folder
     that counts wins, and the other version stays in the folder that is put away, or is copied there, and is named."""
     import shutil  # slow to load, and every hook starts a new process
+    git_folder = source / ".git"  # goes along as it is, in the last step
     aside, stays = target.parent / MOVED_AWAY / f"{target.name}-{now():%Y%m%dT%H%M%S%fZ}", source.with_name(source.name.replace(UNFINISHED, ""))
-    for old in sorted([source, *source.rglob("*")]):
+    for old in sorted(path for path in [source, *source.rglob("*")] if git_folder not in (path, *path.parents)):
         new = target / (to_new if target.name == NEW_FOLDER else to_old)(old.relative_to(source), team)
         try:
             if old.is_symlink():  # it can lead out of the project
@@ -936,6 +995,8 @@ def put_away(folder: Path, away: Path) -> Path:
 def finish_move(away: Path, target: Path, team: str, copied: dict) -> None:
     """The last step, for a folder that was put away. Its name says until the end that this is not done, so the next run does it when this one broke off."""
     take_over(away, target, team, copied)
+    if (away / ".git").exists() and not (target / ".git").exists():
+        os.replace(away / ".git", target / ".git")
     print(f"The folder from before is {put_away(away, away.with_name(away.name.replace(UNFINISHED, ''))).as_posix()}, as it was.")
 
 
@@ -977,7 +1038,7 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
         away = put_away(source, root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%S%fZ}{UNFINISHED}")
         finish_move(away, target, team, copied)
     write_once(target / ".gitignore", "*\n")
-    count = sum(path.is_file() for path in target.rglob("*"))
+    count = sum(path.is_file() for path in target.rglob("*") if target / ".git" not in path.parents)
     print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before. The other direction: {MEM_COMMAND} move{'' if options.back else ' --back'}")
     if read_settings(root, "settings.local.json").get("autoMemoryDirectory"):
         print(connect_builtin_memory(root, root, ""))
@@ -1045,6 +1106,8 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     listing.add_argument("--all", action="store_true", help="also replaced decisions, closed handoffs and finished tasks")
     repository = commands.add_parser("repository", help="once on each computer, when the tasks are not in the repository of the project folder: name the one they are in")
     repository.add_argument("address", help="its full address, such as https://github.com/owner/name")
+    share = commands.add_parser("share", help="push the memory to its private repository now, and say what is not there")
+    share.add_argument("address", nargs="?", help="once: the full address of an empty private repository of this project. From then on every turn pushes in the background")
     commands.add_parser("folders", help="once, after an update from a version before 0.4.0: move each task document into a folder of its own")
     move = commands.add_parser("move", help=f"once, after an update from a version before 0.5.0: bring the memory from {OLD_FOLDER} to {NEW_FOLDER}. Chats may stay open")
     move.add_argument("--back", action="store_true", help=f"bring it back to {OLD_FOLDER}, with what was written since. Then install the version from before")
@@ -1054,7 +1117,7 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     return parser.parse_args(arguments)
 
 
-COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "repository": command_repository, "folders": command_folders, "move": command_move,
+COMMANDS = {"new": command_new, "list": command_list, "state": command_state, "next": command_next, "sync": command_sync, "repository": command_repository, "share": command_share, "folders": command_folders, "move": command_move,
             "digest": command_digest, "changelog": command_changelog, "check": command_check}
 
 
@@ -1062,7 +1125,7 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     if sys.argv[1:2] == ["hook"]:
-        run_hook()
+        run_hook(is_push=sys.argv[2:] == ["push"])
         return 0
     options = parse_arguments(sys.argv[1:])
     try:

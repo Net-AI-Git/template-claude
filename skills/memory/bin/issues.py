@@ -43,7 +43,7 @@ def repository_of(root: Path, address: str = "") -> dict:
     if not found:
         raise GitHubError(f"{address or 'origin'} is not a repository on GitHub")
     host, name = found.groups()
-    repository = json.loads(gh(root, "api", "--hostname", host, f"repos/{name}", "--jq", "{name: .full_name, url: .html_url, push: .permissions.push}"))
+    repository = json.loads(gh(root, "api", "--hostname", host, f"repos/{name}", "--jq", "{name: .full_name, url: .html_url, push: .permissions.push, visibility}"))
     if not repository["push"]:
         raise GitHubError(f"this account may not write to {repository['url']}")
     return {**repository, "host": host, "full": f"{host}/{repository['name']}"}
