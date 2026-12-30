@@ -129,8 +129,9 @@ def create_folder(root: Path) -> bool:
         folder.mkdir(parents=True, exist_ok=True)
     if own != memory and not (memory / "here.txt").exists():
         replace_file(memory / "here.txt", own.name + "\n")
-    for folder in filter(Path.is_dir, (root / NEW_FOLDER, root / OLD_FOLDER)):  # the second one is there again when something wrote to the old path
-        write_once(folder / ".gitignore", "*\n")
+    for folder in (root / NEW_FOLDER, root / OLD_FOLDER):  # the second one is there again when something wrote to the old path
+        if folder.is_dir() and os.access(folder, os.W_OK | os.X_OK):
+            write_once(folder / ".gitignore", "*\n")
     write_once(memory / "format.json", json.dumps({"schema": SCHEMA, "record_language": "English"}, indent=2) + "\n")
     return is_new
 
@@ -666,7 +667,9 @@ def lines_for(title: str, items: list) -> list:
 def moving_lines(root: Path) -> list:
     if memory_folder(root).name == OLD_FOLDER:
         return [f"The memory is still in {OLD_FOLDER}. `{MEM_COMMAND} move` brings it to {NEW_FOLDER}, once. Run it only when the user or Team Lead says so."]
-    return [f"{OLD_FOLDER} is there again, because something still wrote to the old path. Run `{MEM_COMMAND} move`: it takes over what is new there."] if (root / OLD_FOLDER).exists() else []
+    old = root / OLD_FOLDER  # Claude Code creates empty folders there. What cannot be read counts as written, and must not stop the start of a chat
+    is_written_to = old.exists() and any(not os.access(path, os.R_OK) or (path.is_file() and path.name != ".gitignore") for path in [old, *old.rglob("*")])
+    return [f"{OLD_FOLDER} is there again, because something still wrote to the old path. Run `{MEM_COMMAND} move`: it takes over what is new there."] if is_written_to else []
 
 
 def digest(root: Path) -> str:
@@ -883,12 +886,18 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
     """Copies each file that the target does not have, or that changed since this move copied it, by the times in `copied`. When both sides changed, the folder
     that counts wins, and the other version stays in the folder that is put away, or is copied there, and is named."""
     import shutil  # slow to load, and every hook starts a new process
-    aside = target.parent / MOVED_AWAY / f"{target.name}-{now():%Y%m%dT%H%M%S%fZ}"
-    for old in sorted(path for path in source.rglob("*") if path.is_file()):
+    aside, stays = target.parent / MOVED_AWAY / f"{target.name}-{now():%Y%m%dT%H%M%S%fZ}", source.with_name(source.name.replace(UNFINISHED, ""))
+    for old in sorted([source, *source.rglob("*")]):
         new = target / (to_new if target.name == NEW_FOLDER else to_old)(old.relative_to(source), team)
-        if old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
-            continue
         try:
+            if old.is_symlink():  # it can lead out of the project
+                if source.name.endswith(UNFINISHED):
+                    print(f"A link was left out: {(stays / old.relative_to(source)).as_posix()}")
+                continue
+            if old.is_dir():
+                os.listdir(f"{old}/.")  # rglob passes over a folder that cannot be read or entered, without a word
+            if not old.is_file() or old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
+                continue
             if new.is_file():
                 state = new.stat().st_mtime_ns
                 if new.read_bytes() == old.read_bytes():
@@ -899,7 +908,7 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
                         continue
                     if memory_folder(target.parent) == target:
                         if source.name.endswith(UNFINISHED):  # else the last step names it, at the place where it stays
-                            print(f"Two versions: {new.as_posix()} stays, and the other one is {old.as_posix().replace(UNFINISHED, '')}")
+                            print(f"Two versions: {new.as_posix()} stays, and the other one is {(stays / old.relative_to(source)).as_posix()}")
                         continue
                     other = aside / new.relative_to(target)
                     other.parent.mkdir(parents=True, exist_ok=True)
@@ -913,7 +922,7 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
         except FileNotFoundError:  # a chat removed it a moment ago
             continue
         except PermissionError as error:
-            raise MemError(f"{error.filename} is open in another program. Nothing is lost: close it and run the same command again")
+            raise MemError(f"{error.filename} is open in another program or cannot be read. Nothing is lost: free it and run the same command again")
 
 
 def put_away(folder: Path, away: Path) -> Path:
@@ -935,7 +944,9 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     away. What was written up to then, or by a hook that was still running, is taken over afterwards. So it can be run again after it broke off."""
     source, target = (root / NEW_FOLDER, root / OLD_FOLDER) if options.back else (root / OLD_FOLDER, root / NEW_FOLDER)
     require_memory(root)
-    broken_off = sorted((root / MOVED_AWAY).glob(f"*{UNFINISHED}"))
+    broken_off = [folder for name in (NEW_FOLDER, OLD_FOLDER) for folder in sorted((root / MOVED_AWAY).glob(f"{name}-*{UNFINISHED}")) if folder.is_dir()]
+    if links := [folder.as_posix() for folder in (source, *broken_off) if folder.is_symlink()]:
+        raise MemError(f"nothing was moved, because this is a link and can lead out of the project: {', '.join(links)}")
     if not source.is_dir() and not broken_off:
         print(f"nothing to do: the memory is in {memory_folder(root).as_posix()}")
         return
@@ -965,6 +976,7 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     if source.is_dir():
         away = put_away(source, root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%S%fZ}{UNFINISHED}")
         finish_move(away, target, team, copied)
+    write_once(target / ".gitignore", "*\n")
     count = sum(path.is_file() for path in target.rglob("*"))
     print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before. The other direction: {MEM_COMMAND} move{'' if options.back else ' --back'}")
     if read_settings(root, "settings.local.json").get("autoMemoryDirectory"):

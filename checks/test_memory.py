@@ -248,6 +248,74 @@ pause, time.sleep = time.sleep, write""")
                     kept = [path.read_text() for path in (self.project / "tests" / "tmp" / "55").rglob("MEMORY.md")]
                     self.assertEqual(set(writes) - {expected}, set(kept) & set(writes) - {expected})
 
+    @unittest.skipIf(os.name == "nt", "a link needs extra rights on Windows")
+    def test_the_move_takes_no_link(self):
+        old, outside = self.old_project(), self.base / "outside"
+        outside.mkdir()
+        (outside / "private.md").write_text("not of this project")
+        (old / "changes" / "file.md").symlink_to(outside / "private.md")
+        (old / "auto" / "folder").symlink_to(outside)
+        (old / ".gitignore").unlink()
+        said = self.mem("move")
+        self.assertEqual([said.count(f"/{name}") for name in ("changes/file.md", "auto/folder")], [1, 1], said)
+        self.assertNotIn(b"not of this project", self.files(self.project / "_team").values())
+        self.assertEqual((self.project / "_team" / ".gitignore").read_text(), "*\n")
+        for link in (old, self.project / "tests" / "tmp" / "55" / "_memory-1-unfinished"):
+            link.symlink_to(outside)
+            before = self.files(self.project / "_team")
+            self.assertIn(link.as_posix(), self.mem("move", fails=True))
+            self.assertEqual(self.files(self.project / "_team"), before)
+            link.unlink()
+        (self.project / "tests" / "tmp" / "55" / "-unfinished").mkdir()
+        (self.project / "tests" / "tmp" / "55" / "_memory-notes-unfinished").write_text("a file")
+        self.assertIn("nothing to do", self.mem("move"))
+
+    def test_an_empty_old_folder_asks_for_no_move(self):
+        old = self.old_project()
+        self.mem("move")
+        (old / "auto").mkdir(parents=True)  # Claude Code does this in a chat from before the move
+        for _ in range(2):  # the first start adds a .gitignore
+            self.assertNotIn("is there again", self.hook("SessionStart"))
+        (old / "auto" / "note.md").write_text("a note")
+        self.assertIn("is there again", self.hook("SessionStart"))
+
+    @unittest.skipIf(os.name == "nt" or not os.getuid(), "there it cannot be locked away with chmod")
+    def test_an_old_folder_that_cannot_be_read_does_not_stop_the_start(self):
+        old = self.old_project()
+        self.mem("move")
+        (old / "auto").mkdir(parents=True)
+        (old / "auto" / "note.md").write_text("a note")
+        for folder, rights in ((old / "auto", 0o444), (old / "auto", 0), (old, 0o444), (old, 0)):
+            folder.chmod(rights)
+            text = self.hook("SessionStart")
+            folder.chmod(0o755)
+            self.assertIn("# Project memory", text)
+            self.assertIn("is there again", text)
+
+    def test_the_move_names_the_place_where_the_other_version_is(self):
+        self.project = self.project.with_name("work-unfinished")
+        self.project.mkdir()
+        old = self.old_project()
+        self.mem("move")
+        (old / "auto").mkdir(parents=True)
+        for folder, text in ((old / "auto", "the other one"), (self.project / "_team" / "teams" / "linux" / "auto", "stays")):
+            (folder / "task-unfinished-notes.md").write_text(text)
+        said = self.mem("move")
+        self.assertEqual(Path(re.search(r"the other one is (.+)", said)[1]).read_text(), "the other one")
+
+    @unittest.skipIf(os.name == "nt" or not os.getuid(), "there it cannot be locked away with chmod")
+    def test_a_folder_that_cannot_be_read_stops_the_move(self):
+        old = self.old_project()
+        for rights in (0, 0o444):  # not listed, and listed but not entered
+            (old / "auto").chmod(rights)
+            try:
+                self.assertRegex(self.mem("move", fails=True), f"{(old / 'auto').as_posix()}.* cannot be read")
+                self.assertFalse((self.project / "_team" / "format.json").exists())
+            finally:
+                (old / "auto").chmod(0o755)
+        self.mem("move")
+        self.assertTrue((self.project / "_team" / "teams" / "linux" / "auto" / "MEMORY.md").is_file())
+
     def test_a_move_that_broke_off_goes_on(self):
         old, new = self.old_project(), self.project / "_team"
         (new / "decisions").mkdir(parents=True)
