@@ -78,12 +78,17 @@ test('at night a question opens only after a message of the user', async ($, on)
   }
 
   due = {}
+  await arrives('composer')
+  due = { close: 'It is night.' }
+  expect(await question()).toBe('It is night.') // the user wrote before the night
+
+  due = {}
   const open = $.tool.call({ tool: 'AskUserQuestion', questions: [] }) as Promise<any>
   await clock.advance(MINUTE)
   due = { close: 'It is night.' }
   await clock.advance(MINUTE)
   expect((await open).deny).toBe('It is night.')
-  expect(await question()).toBe('It is night.') // the same question does not open again, though the user started the turn
+  expect(await question()).toBe('It is night.') // the same question does not open again
 
   due = undefined
   expect(await question()).toBe('opened')
