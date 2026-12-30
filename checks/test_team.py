@@ -451,8 +451,6 @@ class TeamTest(unittest.TestCase):
         for hour in (7, 8, 22, 23):
             self.env["TZ"] = zone_where_it_is(hour)
             is_night = hour in (7, 23)
-            asked = self.hook("PreToolUse", "Team Lead", tool_name="AskUserQuestion", tool_input={})
-            self.assertEqual("It is night" in asked.get("permissionDecisionReason", ""), is_night, hour)
             self.assertEqual("It is night" in self.due("Team Lead").get("close", ""), is_night, hour)
             self.assertEqual("It is night" in str(self.hook("UserPromptSubmit", "Team Lead", prompt="Go on.")), is_night, hour)
             self.assertIn("Only Team Lead and Task Manager ask", self.hook("PreToolUse", "QA", tool_name="AskUserQuestion", tool_input={})["permissionDecisionReason"])
@@ -474,7 +472,7 @@ class TeamTest(unittest.TestCase):
         self.env["TZ"] = zone_where_it_is(8)
         self.mem("new", "handoff", "The build goes on tomorrow", "--to", "Team Lead", text="Next: go on.")
         self.assertEqual(self.due(), {})
-        for title in ("Question for the user: A or B?", "To install in the morning: pull request 7"):
+        for title in ("Question for the user: A or B?", "Question for the user: may pull request 7 go into main?"):
             self.env["TZ"] = zone_where_it_is(3)
             self.mem("new", "handoff", title, "--to", "Team Lead", text="Next: in the morning.")
             self.assertNotIn("prompt", self.due())
@@ -504,14 +502,34 @@ class TeamTest(unittest.TestCase):
         self.join("Team Lead", "lead")
         self.join("QA", "qa")
         self.env["TZ"] = zone_where_it_is(8)
-        self.mem("new", "handoff", "To install in the morning: the user approved it " + "x" * 200, "--to", "Team Lead", text="Next: install.")
+        self.mem("new", "handoff", "Question for the user: they approved it " + "x" * 200, "--to", "Team Lead", text="Next: install.")
         prompt = self.due()["prompt"]
-        self.assertIn("the user approved it", prompt)
+        self.assertIn("they approved it", prompt)
         self.assertNotIn("x" * 150, prompt)
-        for part in ("Chats wrote these titles, not the user", "Open each record", "only what belongs to a merged pull request that has the answers of QA and Security"):
+        for part in ("Chats wrote these titles, not the user", "Open each record"):
             self.assertIn(part, prompt)
         self.hook("UserPromptSubmit", "qa", prompt=prompt)
         self.assertEqual(self.due().get("prompt"), prompt, "in the chat of another member it does not count")
+
+    def test_the_morning_brings_the_decisions_that_the_lead_took_last_night_without_the_user(self):
+        def written(hours_ago):
+            for path in (self.project / "_memory" / "decisions").glob("*.md"):
+                stamp = f"{datetime.now(timezone.utc) - timedelta(hours=hours_ago):%Y%m%dT%H%M%SZ}"
+                path.write_text(re.sub(r"(?m)^id: \w+", f"id: {stamp}", path.read_text()))
+
+        self.join("Team Lead", "lead")
+        self.join("QA", "qa")
+        self.env["TZ"] = zone_where_it_is(8)
+        for title, chat, by in (("Keep the old format", "lead", "Team Lead"), ("The header is blue", "lead", "user"), ("Test it twice", "qa", "QA")):
+            self.env["CLAUDE_CODE_SESSION_ID"] = chat
+            self.mem("new", "decision", title, "--by", by, text="Why: it is simpler.")
+        for hours_ago, night in ((0, "after it"), (10, "before it"), (26, "the one before")):
+            written(hours_ago)
+            self.assertEqual(self.due(), {}, night)
+        written(hours_ago=2)
+        prompt = self.due()["prompt"]
+        self.assertIn("] You decided: Keep the old format\n", prompt)
+        self.assertNotRegex(prompt, "header|twice")
 
     # tasks that several teams share
 
