@@ -129,8 +129,9 @@ def create_folder(root: Path) -> bool:
         folder.mkdir(parents=True, exist_ok=True)
     if own != memory and not (memory / "here.txt").exists():
         replace_file(memory / "here.txt", own.name + "\n")
-    for folder in filter(Path.is_dir, (root / NEW_FOLDER, root / OLD_FOLDER)):  # the second one is there again when something wrote to the old path
-        write_once(folder / ".gitignore", "*\n")
+    for folder in (root / NEW_FOLDER, root / OLD_FOLDER):  # the second one is there again when something wrote to the old path
+        if folder.is_dir() and os.access(folder, os.W_OK | os.X_OK):
+            write_once(folder / ".gitignore", "*\n")
     write_once(memory / "format.json", json.dumps({"schema": SCHEMA, "record_language": "English"}, indent=2) + "\n")
     return is_new
 
@@ -661,7 +662,8 @@ def lines_for(title: str, items: list) -> list:
 def moving_lines(root: Path) -> list:
     if memory_folder(root).name == OLD_FOLDER:
         return [f"The memory is still in {OLD_FOLDER}. `{MEM_COMMAND} move` brings it to {NEW_FOLDER}, once. Run it only when the user or Team Lead says so."]
-    is_written_to = any(path.is_file() and path.name != ".gitignore" for path in (root / OLD_FOLDER).rglob("*"))  # Claude Code creates empty folders at the old path
+    old = root / OLD_FOLDER  # Claude Code creates empty folders there. What cannot be read counts as written, and must not stop the start of a chat
+    is_written_to = old.exists() and any(not os.access(path, os.R_OK) or (path.is_file() and path.name != ".gitignore") for path in [old, *old.rglob("*")])
     return [f"{OLD_FOLDER} is there again, because something still wrote to the old path. Run `{MEM_COMMAND} move`: it takes over what is new there."] if is_written_to else []
 
 
@@ -937,7 +939,7 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     away. What was written up to then, or by a hook that was still running, is taken over afterwards. So it can be run again after it broke off."""
     source, target = (root / NEW_FOLDER, root / OLD_FOLDER) if options.back else (root / OLD_FOLDER, root / NEW_FOLDER)
     require_memory(root)
-    broken_off = [folder for name in (NEW_FOLDER, OLD_FOLDER) for folder in sorted((root / MOVED_AWAY).glob(f"{name}-*{UNFINISHED}"))]
+    broken_off = [folder for name in (NEW_FOLDER, OLD_FOLDER) for folder in sorted((root / MOVED_AWAY).glob(f"{name}-*{UNFINISHED}")) if folder.is_dir()]
     if links := [folder.as_posix() for folder in (source, *broken_off) if folder.is_symlink()]:
         raise MemError(f"nothing was moved, because this is a link and can lead out of the project: {', '.join(links)}")
     if not source.is_dir() and not broken_off:
