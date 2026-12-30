@@ -212,8 +212,11 @@ def save_baseline(session_id: str, baseline_state: dict) -> None:
 
 def baseline(hook_input: dict) -> None:
     session_id = hook_input["session_id"]
+    turn_is_open = os.path.isfile(open_turn_file(session_id))
+    if turn_is_open and hook_input["prompt"].startswith("<task-notification>"):  # a background command that ended, and not a message
+        return
     write_round(session_id, 0)
-    if os.path.isfile(open_turn_file(session_id)):  # a message in the middle of a turn: what was written before it still has to be reviewed
+    if turn_is_open:  # a message in the middle of a turn: what was written before it still has to be reviewed
         return
     save_baseline(session_id, capture_baseline())
     for turn_file in (written_copies_file(session_id), open_turn_file(session_id)):

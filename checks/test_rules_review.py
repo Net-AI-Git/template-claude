@@ -59,8 +59,11 @@ class Chat:
     """One turn of a chat, from the user's message to the review."""
 
     def __init__(self, name, cwd=PROJECT):
-        self.event = {"session_id": name, "cwd": str(cwd)}
+        self.event = {"session_id": name, "cwd": str(cwd), "prompt": "a message of the user"}
         hook.baseline(self.event)
+
+    def background_command_ends(self):
+        hook.baseline({**self.event, "prompt": "<task-notification>\n<task-id>b1</task-id>"})
 
     def write(self, folder, name):  # with the Write tool, by its full path
         with contextlib.redirect_stdout(io.StringIO()):
@@ -158,6 +161,20 @@ class ReviewTest(unittest.TestCase):
     def test_without_a_message_there_is_no_third_round(self):
         chat = Chat("l")
         chat.answers_the_reviewers_twice()
+        chat.write(TREES / "one", "b.py")
+        self.assertEqual(chat.reviewed(), {})
+
+    def test_a_background_command_that_ends_after_the_correction_brings_no_third_round(self):
+        chat = Chat("n")
+        chat.answers_the_reviewers_twice()
+        chat.write(TREES / "one", "b.py")
+        chat.background_command_ends()
+        self.assertEqual(chat.reviewed(), {})
+
+    def test_a_background_command_that_ends_before_the_correction_brings_no_third_round(self):
+        chat = Chat("o")
+        chat.answers_the_reviewers_twice()
+        chat.background_command_ends()
         chat.write(TREES / "one", "b.py")
         self.assertEqual(chat.reviewed(), {})
 
