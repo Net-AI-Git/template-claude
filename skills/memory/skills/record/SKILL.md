@@ -30,7 +30,7 @@ EOF
 
 - Run it as one plain command, exactly in this form. A variable, a `cd` or a second command in the same call makes Claude Code ask the user for approval.
 - `--by` is who decided: `user`, or the agent. An agent's own reading of the user's words is `--by` the agent.
-- `--replaces <id>` on a decision that changes an earlier one. The old record stays.
+- `--replaces <id>` on a decision that changes an earlier one. The old record stays. For two old ones, give the option twice; `--closes` too.
 - `--to <who>` on a handoff. `--closes <id>` when a handoff was picked up: with `--to`, the work moves on; without it, the work is finished.
 - `list <kind>` shows the titles, `list <kind> --all` also the replaced and closed ones.
 - A task is a document in a folder of its own, `plans/<name>/<name>.md`, and an Issue on GitHub with the same title, text and state. `new task` opens both. Every other document of the task, such as `design.md`, goes into the same folder. A record from before may still say `plans/<name>.md`.

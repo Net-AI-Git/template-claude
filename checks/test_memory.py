@@ -554,6 +554,19 @@ pause, time.sleep = time.sleep, write""")
         self.assertIn("word end", path.read_text(encoding="utf-8"))
         self.assertNotIn("word end", self.mem("digest"))
 
+    def test_one_record_can_retire_two(self):
+        for link, *new in (("--replaces", "decision", "--by", "user"), ("--closes", "handoff")):
+            text = "Why: y" if new[0] == "decision" else "Next: y"
+            old = [self.record_id(Path(self.mem("new", *new, title, text=text))) for title in ("First old", "Second old")]
+            self.assertIn("with the id zzzz", self.mem("new", *new, "Both", link, old[0], link, "zzzz", text=text, fails=True))
+            self.assertIn("Second old", self.mem("list", new[0]))
+            path = Path(self.mem("new", *new, "Both", link, old[0], link, old[1], text=text))
+            self.assertNotIn(" old", self.mem("list", new[0]))
+            self.assertNotIn("missing", self.mem("check"))
+            path.write_text(path.read_text().replace(old[1], "zzzz"))
+            self.assertRegex(self.mem("check"), "missing .*zzzz")
+            path.unlink()
+
     def test_an_option_that_does_not_fit_is_refused(self):
         self.assertIn("--closes fits only a handoff", self.mem("new", "change", "x", "--closes", "abcd", text="Checked: y", fails=True))
         self.assertIn("--closes fits only a handoff", self.mem("new", "task", "x", "--closes", "abcd", text="Needed.", fails=True))
