@@ -52,13 +52,15 @@ class LevelsTest(unittest.TestCase):
         self.assertIn(f"\neffort: {command[command.index('--effort') + 1]}\n", agents()[name].read_text(encoding="utf-8"))
 
     def test_a_chat_without_a_brief_gets_the_level_of_its_role(self):
-        for chat, role in enumerate(("Team Lead", "Project Manager", "QA 2")):
+        for chat, role in enumerate(("Team Lead", "Task Manager", "QA 2")):
             self.join(role, f"chat-{chat}")
         self.assertEqual([self.level(chat) for chat in ("chat-0", "chat-1", "chat-2", "other")], ["high", "medium", "high", ""])
 
     def test_the_texts_say_where_the_table_is(self):
         for role in ROLES:
-            self.assertIn(f"`{(TEAM / 'levels.md').as_posix()}`", self.join(role, f"chat-{role}")["additionalContext"], role)
+            text = self.join(role, f"chat-{role}")["additionalContext"]
+            names_it = f"`{(TEAM / 'levels.md').as_posix()}`" in text
+            self.assertEqual(names_it, role != "Task Manager", role)  # it gets no brief and starts no agents: its level comes from its row
 
     def level(self, chat):
         result = subprocess.run([PYTHON, str(TEAM / "bin" / "team.py"), "level", chat], capture_output=True, text=True, cwd=HARNESS,
