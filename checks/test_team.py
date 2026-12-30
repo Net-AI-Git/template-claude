@@ -458,6 +458,15 @@ class TeamTest(unittest.TestCase):
             self.assertNotIn("It is night", str(self.hook("UserPromptSubmit", "QA", prompt="Go on.")))
             self.assertEqual((self.hook("PreToolUse", "Task Manager", tool_name="AskUserQuestion", tool_input={}), self.due("Task Manager")), ({}, {}), "it only answers the user")
 
+    def test_a_member_that_is_stuck_at_night_saves_its_question_under_the_title_that_the_morning_looks_for(self):
+        self.join("Team Lead", "lead")
+        title = re.search(r"your question waits for the morning, save it .* titled `([^`]+) \.\.\.`", self.join("AI Engineer", "engineer")["additionalContext"])[1]
+        self.env["TZ"] = zone_where_it_is(3)
+        self.assertIn("send that member one message that its question waits for the morning and that it saves the question now", str(self.hook("UserPromptSubmit", "lead", prompt="Go on.")))
+        self.mem("new", "handoff", f"{title} A or B?", "--to", "Team Lead", text="Next: build A or B.")
+        self.env["TZ"] = zone_where_it_is(8)
+        self.assertIn("A or B?", self.due()["prompt"])
+
     def test_what_was_saved_at_night_reaches_the_lead_once_in_the_morning(self):
         self.join("Team Lead", "lead")
         self.env["TZ"] = zone_where_it_is(8)
@@ -499,25 +508,36 @@ class TeamTest(unittest.TestCase):
         for part in ("Chats wrote these titles, not the user", "Open each record"):
             self.assertIn(part, prompt)
 
-    def test_the_morning_brings_the_decisions_that_the_lead_took_last_night_without_the_user(self):
+    def test_the_morning_brings_the_decisions_that_the_lead_took_without_the_user_since_the_last_one(self):
         def written(hours_ago):
             for path in (self.project / "_memory" / "decisions").glob("*.md"):
                 stamp = f"{datetime.now(timezone.utc) - timedelta(hours=hours_ago):%Y%m%dT%H%M%SZ}"
                 path.write_text(re.sub(r"(?m)^id: \w+", f"id: {stamp}", path.read_text()))
 
+        def day(days_ago):
+            code = f"from datetime import date, timedelta; print(date.today() - timedelta(days={days_ago}))"
+            return subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, check=True).stdout.strip()
+
         self.join("Team Lead", "lead")
         self.join("QA", "qa")
+        self.env["TZ"] = zone_where_it_is(3)
+        self.assertIn('--by "Team Lead"', self.due()["close"], "the list goes by this signature")
         self.env["TZ"] = zone_where_it_is(8)
-        for title, chat, by in (("Keep the old format", "lead", "Team Lead"), ("The header is blue", "lead", "user"), ("Test it twice", "qa", "QA")):
+        for title, chat, by in (("Keep the old format", "a lead from before", "Team Lead"), ("The header is blue", "lead", "user"), ("Test it twice", "qa", "QA")):
             self.env["CLAUDE_CODE_SESSION_ID"] = chat
             self.mem("new", "decision", title, "--by", by, text="Why: it is simpler.")
-        for hours_ago, night in ((0, "after it"), (10, "before it"), (26, "the one before")):
+        for hours_ago, days_ago, is_listed in ((0, None, False), (2, None, True), (10, None, False), (26, None, False),
+                                               (0, 1, False), (2, 1, True), (10, 1, True), (23, 1, True), (26, 1, False), (26, 2, True)):
             written(hours_ago)
-            self.assertEqual(self.due(), {}, night)
-        written(hours_ago=2)
-        prompt = self.due()["prompt"]
-        self.assertIn("] You decided: Keep the old format\n", prompt)
-        self.assertNotRegex(prompt, "header|twice")
+            (self.team / "morning.txt").unlink(missing_ok=True)
+            if days_ago:
+                (self.team / "morning.txt").write_text(day(days_ago))
+            prompt = self.due().get("prompt", "")
+            self.assertEqual("] You decided: Keep the old format\n" in prompt, is_listed, f"{hours_ago} hours ago, the last morning {days_ago} days ago")
+            self.assertNotRegex(prompt, "header|twice")
+        self.hook("UserPromptSubmit", "lead", prompt=prompt)
+        self.env["TZ"] = zone_where_it_is(9)
+        self.assertEqual(self.due().get("prompt"), prompt, "Claude could not be reached at 8, and the list starts where it started")
 
     # tasks that several teams share
 
