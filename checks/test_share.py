@@ -25,14 +25,77 @@ if sys.argv[1:2] == ["api"]:
         sys.exit("error connecting to api.github.com")
     print(json.dumps({"name": sys.argv[4][6:], "url": "https://github.com/" + sys.argv[4][6:], "push": True, **answer}))
 '''
-# Put together here, so that no search finds them in this file
-MADE_UP = {
-    "GitHub": "ghp_" + "aB3dE" * 8, "GitHub, new form": "github" + "_pat_" + "11ABCDE0Y0" * 4, "Anthropic": "sk-" + "ant-api03-" + "Ab1-" * 12, "OpenAI": "sk-" + "proj-" + "Ab1" * 14,
-    "AWS": "AKIA" + "IOSFODNN7EXAMPLE", "Google": "AIza" + "SyA1b2C3d4" * 4, "Slack": "xoxb-" + "123456789012-abcdefABCDEF", "Hugging Face": "hf_" + "abCD12" * 6,
-    "private key": "-----BEGIN RSA " + "PRIVATE KEY-----", "signed token": "eyJ" + "hbGciOiJIUzI1NiJ9.eyJ" + "zdWIiOiIxMjM0In0.SflKxwRJSMeKKF2QT4", "header": "Authorization: " + "Bearer " + "a1b2c3d4" * 4,
-    "address": "postgres://admin:" + "Pa55word@db.example.com/x", "assignment": "DB_PASSWORD=" + "correct-horse", "JSON": '"api_key": ' + '"9f8e7d6c5b"', "YAML": "client_secret: " + "Zx81-spectrum",
-    "command line": "tool --password " + "Sesame-1234", "UTF-16": "password = Sesame-1234",
-}
+# Every form once. {W} is a made-up password and {K} a made-up key: filled in here, so that no search finds them in this file
+W, K = "Sesame" + "-1234", "aB3dE9fG2h"
+FORMS = """
+password = {W}
+**Password:** {W}
+**API key**: {W}
+- `password`: `{W}`
+| password | {W} |
+DB_PASS={W}
+SMTP_PASS: {W}
+PASSWORD='$ecret-{K}'
+PASSWORD=ab12
+'password' => '{W}'
+password -> {W}
+Password (prod): {W}
+password for db: {W}
+password_prod={W}
+"api_key": "{W}"
+client_secret: {W}
+SECRET_KEY_BASE={K}{K}
+ENCRYPTION_KEY={K}{K}
+export TOKEN={K}
+aws_secret_access_key = {K}{K}{K}{K}
+AccountKey={K}{K}{K}==
+\u05e1\u05d9\u05e1\u05de\u05d4: {W}
+<password>{W}</password>
+tool --password {W}
+curl -u admin:{W} https://x.example
+mysql -u root -p{W}
+sshpass -p {W} ssh x
+machine x login y password {W}
+postgres://admin:{W}@db.example.com/x
+Authorization: Bearer {K}{K}
+Authorization: Basic {K}{K}=
+eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.{K}{K}
+ghp_{K}{K}{K}{K}
+github_pat_{K}{K}{K}{K}
+sk-ant-api03-{K}{K}{K}
+sk-proj-{K}{K}{K}
+AKIAIOSF{K}EX
+AIza{K}{K}{K}{K}
+xoxb-123456789012-{K}
+gsk_{K}{K}{K}{K}{K}
+hf_{K}{K}{K}{K}
+lsv2_pt_{K}{K}{K}{K}_{K}
+tvly-{K}{K}{K}
+pcsk_{K}{K}{K}{K}{K}
+xai-{K}{K}{K}{K}{K}{K}{K}
+pplx-{K}{K}{K}{K}
+r8_{K}{K}{K}{K}
+pa-{K}{K}{K}{K}
+glpat-{K}{K}
+npm_{K}{K}{K}{K}
+dckr_pat_{K}{K}{K}
+dop_v1_{K}{K}{K}{K}{K}{K}
+pypi-AgEIcHlwaS5vcmc{K}{K}{K}
+ATATT3{K}{K}{K}
+dapi{H}{H}
+sk_live_{K}{K}{K}
+whsec_{K}{K}{K}
+SG.{K}{K}.{K}{K}{K}{K}
+123456789:AA{K}{K}{K}abc
+abc8Q~{K}{K}{K}abcd
+https://x.blob.core.windows.net/c?sv=2023&sig={K}{K}{K}{K}%3D
+-----BEGIN RSA {P} KEY-----
+"""
+MADE_UP = [line.replace("{W}", W).replace("{K}", K).replace("{H}", "0123456789abcdef").replace("{P}", "PRIVATE") for line in FORMS.strip().splitlines()]
+GITHUB, AWS, SLACK = (next(line for line in MADE_UP if line.startswith(start)) for start in ("ghp_", "AKIA", "xoxb-"))
+HARMLESS = """The password is not written here. token: <your token>, password = ${{PASSWORD}}, password: $DB_PASSWORD, token = $(cat file), api_key: [see below]
+tokens: 120000, 59 of 59 pass, sk-learn, https://example.com:443/a@b, docker run -u 1000:1000, password: "", secret: {{{{ vault }}}}, pass: 12 checks
+""".replace("{{", "{").replace("}}", "}")
 
 
 class ShareTest(unittest.TestCase):
@@ -168,21 +231,20 @@ class ShareTest(unittest.TestCase):
         self.assertNotIn("is not private", self.hook("SessionStart"))
 
     def test_a_file_with_a_password_or_a_key_stays_here(self):
-        """At the first push and at a later one."""
+        """Each form in a file of its own, at the first push and at a later one."""
         self.decide()
         notes = self.team / "changes"
-        for number, (kind, value) in enumerate(MADE_UP.items()):
-            text = f"A note about {kind}.\n{value}\nThe end.\n"
-            (notes / f"note-{number}.md").write_bytes(text.encode("utf-16" if kind == "UTF-16" else "utf-8"))
-        (notes / "harmless.md").write_text("The password is not written here. token: <your token>, password = ${PASSWORD}, sk-learn, https://example.com:443/a@b\n")
+        for number, line in enumerate(MADE_UP):
+            (notes / f"note-{number}.md").write_bytes(f"A note.\n{line}\nThe end.\n".encode("utf-8"))
+        (notes / "wide.md").write_bytes(MADE_UP[0].encode("utf-16"))
+        (notes / "harmless.md").write_text(HARMLESS)
         for first in (True, False):
             said = self.mem("share", *([URL] if first else []))
-            there = self.there()
-            self.assertEqual([name for name in there if name.startswith("changes/")], ["changes/harmless.md"], said)
-            for number, value in enumerate(MADE_UP.values()):
-                self.assertEqual(said.count(f"changes/note-{number}.md holds what looks like"), 1, said)
-                self.assertNotIn(value.split()[-1].strip('"').encode(), self.everything_in(self.server))
-                self.assertNotIn(value.split()[-1].strip('"'), said)
+            there, everything = self.there(), self.everything_in(self.server)
+            self.assertEqual([MADE_UP[int(name[13:-3])] if "note-" in name else name for name in there if name.startswith("changes/")], ["changes/harmless.md"])
+            self.assertEqual([line for number, line in enumerate(MADE_UP) if said.count(f"changes/note-{number}.md holds what looks like") != 1], [])
+            for value in (W, K):
+                self.assertEqual((value.encode() in everything, value in said), (False, False))
         (notes / "note-0.md").write_text("Taken out.\n")
         self.turn()
         self.assertEqual(self.there()["changes/note-0.md"], b"Taken out.\n")
@@ -192,7 +254,7 @@ class ShareTest(unittest.TestCase):
         note = self.team / "changes" / "note.md"
         note.write_text("clean\n")
         self.turn()
-        note.write_text(f"not clean: {MADE_UP['AWS']}\n")
+        note.write_text(f"not clean: {AWS}\n")
         name = self.decide("Beside it").name
         said = self.turn()
         self.assertIn("changes/note.md holds what looks like a key of AWS", said)
@@ -202,25 +264,25 @@ class ShareTest(unittest.TestCase):
 
     def test_a_key_in_a_title_is_neither_pushed_nor_said(self):
         self.connected()
-        key = MADE_UP["GitHub"]
+        key = GITHUB
         self.decide(f"Use {key}")
         (self.team / "changes" / f"{key}.md").write_text("only in the name")
         said = self.turn()
         self.assertEqual(said.count("a key of GitHub"), 2, said)
-        self.decide("The password = Sesame-1234")
+        self.decide(f"The password = {W}")
         self.assertNotIn("sesame", self.turn().lower())
         for text in (said, self.everything_in(self.server).decode("utf-8", "replace"), "\n".join(self.there())):
             self.assertNotIn(key[4:16].lower(), text.lower())
 
     def test_what_was_committed_by_hand_is_searched_too(self):
         self.connected()
-        (self.team / "changes" / "by-hand.md").write_text(MADE_UP["Slack"])
+        (self.team / "changes" / "by-hand.md").write_text(SLACK)
         self.git(self.team, "add", "-f", "changes/by-hand.md")
-        self.git(self.team, "commit", "-q", "-m", MADE_UP["AWS"])
+        self.git(self.team, "commit", "-q", "-m", AWS)
         self.decide("Afterwards")
         self.assertIn("a key of Slack", self.turn())
-        for kind in ("Slack", "AWS"):
-            self.assertNotIn(MADE_UP[kind].encode(), self.everything_in(self.server))
+        for value in (SLACK, AWS):
+            self.assertNotIn(value.encode(), self.everything_in(self.server))
         self.assertEqual(len([name for name in self.there() if name.startswith("decisions/")]), 2)
 
     @unittest.skipIf(os.name == "nt", "a link needs special rights there")

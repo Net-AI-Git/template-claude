@@ -16,19 +16,26 @@ LEFT_LOCK_SECONDS = 60  # of a git that was killed
 STAYS_HERE = ("here.txt", "**/*.part", "teams/*/local/chats/**",  # the last answers: they change with every turn
               *(f"teams/*/local/{name}" for name in ("*.lock", "last-sync", "imported.json", "not-pushed.txt")))
 FILES = ("100644", "100755")  # the other modes are links and repositories
-VALUE = r"[\"'`]*(?![\"'`<$%{*\[(\u2026])\S{6,}"  # not a placeholder
+PLACEHOLDER = (r"<[^>\n]*>|\[[^]\n]*\]|\([^)\n]*\)|\{[^}\n]*\}|\$[{(]|\$(?-i:[A-Z][A-Z0-9_]*)(?![\w-])|%(\w+%|[s(])|\.\.\.|\u2026")
+VALUE = rf"(?![\"'`*]|{PLACEHOLDER})"
+NAMED = (r"((?<=[a-z0-9]_)pass(?![a-z])|(?<![a-z])pass(?=[\"'`]*\s*=)|passw(or)?ds?|passphrase|pwd|secret|token|credentials?|\u05e1\u05d9\u05e1\u05de\u05d4"  # the last one is Hebrew
+         r"|(api|access|account|private|secret|encryption|signing)[ _-]?key)([_-][\w-]{1,20})?( for [\w .-]{1,20}| \([^)\n]{1,30}\))?")
+# When in doubt a file stays here: a wrong hit costs one line, and what was pushed cannot be taken back
 SECRETS = {kind: re.compile(pattern, re.IGNORECASE) for kind, pattern in {  # a file name is in lower case, and has - for _
     "a key of GitHub": r"(?<![a-z0-9])(gh[pousr][_-][a-z0-9]{20,}|github[_-]pat[_-]\w{20,})",
     "a key of Anthropic or OpenAI": r"(?<![a-z0-9])sk-[\w-]{20,}",
     "a key of AWS": r"(?<![a-z0-9])a[ks]ia[0-9a-z]{16}(?![a-z0-9])",
     "a key of Google": r"(?<![a-z0-9])(aiza[\w-]{30,}|ya29\.[\w-]{20,}|gocspx-[\w-]{20,})",
     "a key of Slack": r"(?<![a-z0-9])(xox[a-z]-[\w-]{10,}|xapp-[\w-]{10,})|hooks\.slack\.com/services/\w+/\w+/\w+",
-    "a key of another service": r"(?<![a-z0-9])(glpat-[\w-]{16,}|hf_[a-z0-9]{30,}|atatt3[\w=-]{20,}|npm_[a-z0-9]{30,}|[rs]k_(live|test)_\w{16,})",
-    "a private key": r"-----begin [a-z ]*private key",
-    "a token": r"(?<![a-z0-9])(eyj[\w-]{10,}\.eyj[\w-]{10,}\.[\w-]{10,}|(bearer|basic)\s+(?=[a-z+/._~-]*[0-9])[\w.~+/-]{16,})",
-    "a password in an address": r"(?<![a-z0-9])[a-z][a-z0-9+.-]{1,15}://[^\s/:@]*:(?![<$%{*\[])[^\s/@]{3,}@",
-    "a password": r"(passw(or)?d|passphrase|pwd|secret|token|(api|access|account|private|secret)[ _-]?key)[\"'`]*\s*[:=]\s*" + VALUE
-                  + r"|--(password|token|secret|api-key)\s+" + VALUE,
+    "a key of an AI service": r"(?<![a-z0-9])((gsk|hf|pcsk|r8|lsv2_pt|lsv2_sk)_\w{20,}|(tvly|xai|pplx)-[\w-]{20,}|pa-[\w-]{40,})",
+    "a key of a developer service": r"(?<![a-z0-9])(glpat-[\w-]{16,}|(npm|dckr_pat|dop_v1)_[\w-]{20,}|pypi-[\w-]{30,}|atatt3[\w=-]{20,}|dapi[0-9a-f]{32})",
+    "a key of a cloud or web service": r"(?<![a-z0-9])(([rs]k_(live|test)|whsec)_\w{16,}|sg\.[\w-]{16,}\.[\w-]{16,}|[0-9]{8,10}:aa[\w-]{30,}|[\w~.-]{3}8q~[\w~.-]{30,}|sig=[\w%+/-]{20,})",
+    "a private key": r"-----begin [a-z ]*private key|putty-user-key-file",
+    "a token": r"(?<![a-z0-9])(eyj[\w-]{10,}\.eyj[\w-]{10,}\.[\w-]{10,}|bearer\s+(?=[a-z+/._~-]*[0-9])[\w.~+/-]{16,}|authorization[\"'`*]*\s*[:=]\s*[\"'`*]*basic\s+[\w+/=]{8,})",
+    "a password in an address": rf"(?<![a-z0-9])[a-z][a-z0-9+.-]{{1,15}}://[^\s/:@]*:{VALUE}[^\s/@]{{3,}}@",
+    "a password in a command": rf"(?<![\w-])(--(password|token|secret|api-key)[ =]+[\"']?{VALUE}\S{{4,}}|(-u|--user)[ =]?[\"']?[^\s:\"']+:(?![0-9]+\b){VALUE}\S{{4,}}"
+                               rf"|(sshpass|mysql|mariadb)\w*\s([^\n]{{0,200}}\s)?-p\s?[\"']?{VALUE}\S{{4,}}|login\s+\S+\s+password\s+{VALUE}\S{{4,}})",
+    "a password": rf"{NAMED}([\"'`*_ \t]*(=>|->|[:=|]{{1,2}})[\"'`*_ \t]*{VALUE}\S{{4,}}|[^>\n]{{0,40}}>{VALUE}[^\s<]{{4,}}</)",
 }.items()}
 
 
