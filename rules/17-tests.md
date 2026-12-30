@@ -6,7 +6,7 @@ paths:
 # tests/ — Directory Standards
 
 > Applies to every `tests/` directory in the workspace — inside a service root and inside the shared root alike.
-> **Exception:** in the shared root's `tests/harness/`, which holds the tests of `.claude/`, stand-ins are allowed and the test files lie flat.
+> **Exception:** the shared root's `tests/harness/` holds the tests of `.claude/`. There, mocks, stubs, fakes and every other stand-in are allowed, and the test files lie flat.
 
 ## Purpose
 Workspace for **named test scenarios / experiments**. Every distinct task that has its own test fixtures, scripts, or analysis gets its **own subdirectory** under `tests/`. This is not a traditional `pytest` mirror tree — each subdirectory is a self-contained experiment package.
