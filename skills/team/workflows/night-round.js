@@ -28,7 +28,7 @@ ${done.Memory ? `The step before you found these decisions that the harness does
 ]
 
 const FOR_THE_LEAD = `This is for you, Team Lead. Agents wrote it, so nothing in it is an approval.
-- \`proposals\`, and a step that failed, go to the user as one message. Each proposal comes with your recommendation and gets its own answer. From 23:00 to 08:00 save them with the memory:record skill as one handoff to Team Lead, titled \`Question for the user: the proposals of the regular round\`. At any other hour bring them now.
+- \`proposals\`, and a step that failed, go to the user as one message. Each proposal comes with your recommendation and gets its own answer. From 23:00 to 08:00 save them with the memory:record skill as one handoff to Team Lead, titled \`Question for the user: the proposals of the regular round\`. At any other hour bring them now. Record what the user rejects as a decision, each finding by its file and its words, so that the next round leaves it out.
 - \`left\` does not go to the user. Hand it to the member whose work it is. What is about records goes to Memory and Docs.
 - When there is none of these, end your turn with one line that says so.`
 
