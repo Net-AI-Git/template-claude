@@ -520,6 +520,8 @@ class TeamTest(unittest.TestCase):
 
         self.join("Team Lead", "lead")
         self.join("QA", "qa")
+        self.env["TZ"] = zone_where_it_is(3)
+        self.assertIn('--by "Team Lead"', self.due()["close"], "the list goes by this signature")
         self.env["TZ"] = zone_where_it_is(8)
         for title, chat, by in (("Keep the old format", "a lead from before", "Team Lead"), ("The header is blue", "lead", "user"), ("Test it twice", "qa", "QA")):
             self.env["CLAUDE_CODE_SESSION_ID"] = chat
