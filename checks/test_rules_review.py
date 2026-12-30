@@ -178,6 +178,14 @@ class ReviewTest(unittest.TestCase):
         chat.write(TREES / "one", "b.py")
         self.assertEqual(chat.reviewed(), {})
 
+    def test_a_background_command_that_ends_after_the_turn_starts_the_count_again(self):
+        chat = Chat("p")
+        chat.answers_the_reviewers_twice()
+        self.assertEqual(chat.reviewed(), {})
+        chat.background_command_ends()  # and another Stop hook kept the chat going, so `stop_hook_active` is still true
+        chat.write(TREES / "one", "b.py")
+        self.assertEqual(set(chat.reviewed()), {".claude/worktrees/one/b.py"})
+
     def test_a_chat_that_ends_its_turn_on_another_drive_still_gets_what_it_wrote(self):
         for place in ("Q:\\elsewhere", "\\\\server\\share\\folder"):
             chat = Chat("g")
