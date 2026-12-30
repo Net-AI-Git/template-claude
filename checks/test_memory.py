@@ -7,6 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
@@ -16,6 +18,7 @@ sys.dont_write_bytecode = True  # a file left in the component fails the check t
 COMPONENT = Path(__file__).resolve().parent.parent / "skills" / "memory"
 MEM = COMPONENT / "bin" / "mem.py"
 PYTHON = os.environ.get("CHECK_PYTHON", sys.executable)
+OWN = Path("_team", "teams", {"win32": "windows", "darwin": "mac"}.get(sys.platform, "linux"))  # of a team without a name
 CHAT = "11112222-aaaa-bbbb-cccc-333344445555"
 HEBREW = "\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd"
 
@@ -35,7 +38,8 @@ class MemoryTest(unittest.TestCase):
         shutil.rmtree(self.base, ignore_errors=True)
 
     def git(self, folder, *arguments):
-        subprocess.run(["git", "-c", "user.name=check", "-c", "user.email=check@example.com", "-C", str(folder), *arguments], check=True, capture_output=True)
+        command = ["git", "-c", "user.name=check", "-c", "user.email=check@example.com", "-C", str(folder), *arguments]
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
     def mem(self, *arguments, text="", cwd=None, fails=False):
         result = subprocess.run([PYTHON, str(MEM), *arguments], input=text.encode("utf-8"), capture_output=True, cwd=cwd or self.project, env=self.env)
@@ -57,6 +61,262 @@ class MemoryTest(unittest.TestCase):
     def record_id(self, path):
         return re.search(r"^id: .*-(\w{4})$", path.read_text(encoding="utf-8"), re.MULTILINE).group(1)
 
+    # the move from the folder that versions before 0.5.0 used
+
+    def old_project(self, name="linux"):
+        old = self.project / "_memory"
+        old.mkdir()
+        (old / "format.json").write_text('{"schema": 1, "record_language": "Hebrew"}\n')
+        self.decide("Before the move")
+        self.hook("Stop", last_assistant_message="the last words")
+        (old / "auto" / "MEMORY.md").write_text("- a note\n")
+        if name:
+            (old / "team").mkdir()
+            (old / "team" / "name.txt").write_text(f"{name}\n")
+        return old
+
+    def files(self, folder, leave_out=()):
+        return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*") if path.is_file() and path.name not in leave_out}
+
+    def test_without_a_move_the_old_folder_goes_on(self):
+        old = self.old_project()
+        start = self.hook("SessionStart")
+        self.assertIn("The memory is still in _memory", start)
+        self.assertEqual((self.settings()["autoMemoryDirectory"], (self.project / "_team").exists()), ((old / "auto").as_posix(), False))
+        self.assertEqual(self.decide("Another one").parent, old / "decisions")
+
+    def test_the_move_brings_every_file_and_a_second_one_does_nothing(self):
+        old, new = self.old_project("alpha"), self.project / "_team"
+        self.hook("SessionStart")
+        before = self.files(old)
+        said = self.mem("move")
+        self.assertFalse(old.exists())
+        expected = {f"teams/alpha/{name}" if name.split("/")[0] in ("auto", "local", "team") else name: content for name, content in before.items()}
+        self.assertEqual(self.files(new), {**expected, "here.txt": b"alpha\n"})
+        away = list((self.project / "tests" / "tmp" / "55").glob("_*"))
+        self.assertEqual([self.files(folder) for folder in away], [before])
+        self.assertIn(away[0].as_posix(), said)
+        self.assertEqual(self.settings()["autoMemoryDirectory"], (new / "teams" / "alpha" / "auto").as_posix())
+        self.assertIn("nothing to do", self.mem("move"))
+        self.assertEqual(self.files(new), {**expected, "here.txt": b"alpha\n"})
+        start = self.hook("SessionStart", source="resume")
+        self.assertIn("the last words", start)
+        self.assertNotIn("_memory", start)
+        self.assertEqual(self.mem("check"), "no problems found")
+
+    def test_a_team_without_a_name_is_not_moved(self):
+        old = self.old_project(name="")
+        before = self.files(old)
+        self.assertIn("team name <name>", self.mem("move", fails=True))
+        self.assertEqual((self.files(old), (self.project / "_team").exists()), (before, False))
+
+    def test_what_chats_write_during_the_move_is_there_afterwards(self):
+        """Records, last answers, and a hook that started before the switch and still writes to the old folder after it."""
+        old, new, done, late = self.old_project(), self.project / "_team", threading.Event(), []
+        copied = []
+
+        def write_records(chat):
+            written = []
+            while not done.is_set():
+                written.append(self.decide(f"Record {len(written)} of chat {chat}").name)
+            return written
+
+        def write_late():
+            while not (new / "format.json").is_file():
+                time.sleep(0.0001)
+            copied.append(len(list((new / "teams" / "linux" / "local" / "reports").glob("*.md"))))
+            for number in range(5):
+                (old / "changes" / f"late-{number}.md").write_text("late")
+                (old / "local" / "chats" / "slow.md").write_text(f"answer {number}")
+                late.append(number)
+                time.sleep(0.1)
+
+        for number in range(300):  # so that the copy takes a while
+            (old / "local" / "reports" / f"old-{number}.md").write_text("old " * 500)
+        with ThreadPoolExecutor(4) as pool:
+            chats, slow = [pool.submit(write_records, chat) for chat in range(3)], pool.submit(write_late)
+            time.sleep(0.3)
+            try:
+                self.mem("move")
+            finally:
+                done.set()
+            slow.result()
+            names = [name for chat in chats for name in chat.result()]
+        self.assertFalse(old.exists())
+        self.assertGreater(len(names), 10)
+        self.assertEqual(copied, [300], "the new folder counts only when all of it is there")
+        self.assertEqual(set(names) - {path.name for path in (new / "decisions").iterdir()}, set())
+        self.assertEqual(sum(1 for number in late if (new / "changes" / f"late-{number}.md").is_file()), 5)
+        self.assertEqual((new / "teams" / "linux" / "local" / "chats" / "slow.md").read_text(), "answer 4")
+
+    def move_with(self, fault, *direction):
+        """The move in a process of its own, with one fault put in at an exact moment."""
+        start = f"""import os, shutil, sys, time
+from pathlib import Path
+sys.path.insert(0, {str(MEM.parent)!r})
+import mem
+project, rename, copy = Path.cwd(), Path.rename, shutil.copy2
+"""
+        code = f"{start}{fault}\nsys.argv = ['mem', 'move', *{direction}]\nsys.exit(mem.main())"
+        return subprocess.run([PYTHON, "-c", code], cwd=self.project, env=self.env, capture_output=True, stdin=subprocess.DEVNULL, timeout=60, text=True)
+
+    def test_a_file_written_after_the_switch_reaches_the_new_folder_before_the_old_one_is_away(self):
+        self.old_project()
+        result = self.move_with("""
+time.sleep = lambda seconds: (project / "_memory" / "changes" / "slow.md").write_text("by a hook that started before the switch")
+Path.rename = lambda source, target: (rename(source, target), os._exit(9))""")
+        self.assertEqual((result.returncode, (self.project / "_team" / "changes" / "slow.md").is_file()), (9, True))
+
+    def test_a_move_that_broke_off_after_the_rename_is_finished_by_the_next_one_and_only_once(self):
+        self.old_project()
+        self.hook("SessionStart")
+        write_and_rename = """
+def write_and_rename(source, target):
+    if source.parent == project:
+        (source / "changes" / "late.md").write_text("written just before the rename")
+    return rename(source, target)
+time.sleep = lambda seconds: None
+Path.rename = write_and_rename"""
+        killed = f"{write_and_rename}\nPath.rename = lambda source, target: (write_and_rename(source, target), os._exit(9))"
+        open_file = f"""{write_and_rename}
+def copy_or_refuse(source, target):
+    if source.name == "late.md":
+        raise PermissionError(13, "open", str(source))
+    return copy(source, target)
+shutil.copy2 = copy_or_refuse"""
+        for fault, code, direction in ((killed, 9, ()), (killed, 9, ("--back",)), (open_file, 1, ()), (open_file, 1, ("--back",))):
+            target = self.project / ("_memory" if direction else "_team")
+            late = target / "changes" / "late.md"
+            with self.subTest(code=code, direction=direction):
+                self.assertEqual((self.move_with(fault, *direction).returncode, late.exists()), (code, False))
+                self.mem("move", *direction)
+                self.assertTrue(late.is_file())
+                self.assertEqual(self.settings()["autoMemoryDirectory"], (target / ("auto" if direction else "teams/linux/auto")).as_posix())
+                late.unlink()
+                self.assertIn("nothing to do", self.mem("move", *direction))
+                self.assertFalse(late.exists(), "what was deleted after the move does not come back")
+
+    def test_chats_that_write_without_a_pause_do_not_keep_the_move_from_ending(self):
+        (self.old_project() / "changes" / "first.md").write_text("one")
+        result = self.move_with("""
+def write_and_copy(source, target):
+    if source.parent == project / "_memory" / "changes" and not (project / "_team" / "format.json").exists():
+        (source.parent / f"{time.time_ns()}.md").write_text("one more")
+    return copy(source, target)
+time.sleep = lambda seconds: None
+shutil.copy2 = write_and_copy""")
+        self.assertEqual(result.returncode, 0)
+        self.assertGreater(len(list((self.project / "_team" / "changes").iterdir())), 3)
+
+    def test_of_two_versions_the_one_in_the_folder_that_counts_stays_and_the_other_one_is_kept(self):
+        self.old_project()
+        in_old, in_new = self.project / "_memory" / "auto" / "MEMORY.md", self.project / "_team" / "teams" / "linux" / "auto" / "MEMORY.md"
+        self.mem("move")
+        for number, (direction, counts, other) in enumerate((((), in_new, in_old), (("--back",), in_new, in_old), ((), in_old, in_new), (("--back",), in_old, in_new))):
+            if not counts.exists():
+                self.mem("move", *(["--back"] if counts == in_old else []))
+            full = f"- a full index {number}\n" * 20
+            counts.write_text(full)
+            other.parent.mkdir(parents=True)
+            other.write_text(f"- one line {number}\n")
+            os.utime(other, (time.time() + 60,) * 2)  # also when it is the newer one
+            said = self.mem("move", *direction)
+            index = in_old if direction else in_new
+            with self.subTest(direction=direction, counts=counts.parts[-3]):
+                self.assertEqual(index.read_text(), full)
+                kept = [path for path in (self.project / "tests" / "tmp" / "55").rglob("MEMORY.md") if path.read_text() == f"- one line {number}\n"]
+                self.assertEqual([path.as_posix() in said for path in kept], [True], said)
+
+    def test_a_file_that_is_written_after_the_switch_stays_as_the_folder_that_counts_has_it(self):
+        in_old, in_new = "_memory/auto/MEMORY.md", "_team/teams/linux/auto/MEMORY.md"
+        for writes, expected, named in (([in_new, in_old], in_new, True), ([in_old, in_new], in_new, True), ([in_new], in_new, False), ([in_old], in_old, False)):
+            for before in ("nothing", "a copy"):  # which a move that broke off left behind
+                shutil.rmtree(self.project)
+                self.project.mkdir()
+                old = self.old_project()
+                if before == "a copy":
+                    shutil.copytree(old / "auto", self.project / "_team" / "teams" / "linux" / "auto")
+                result = self.move_with(f"""
+def write(seconds):
+    for path in {writes}:
+        (project / path).write_text(path)
+        pause(0.02)
+pause, time.sleep = time.sleep, write""")
+                with self.subTest(writes=writes, before=before):
+                    self.assertEqual((result.returncode, (self.project / in_new).read_text()), (0, expected), result.stderr)
+                    self.assertEqual("Two versions" in result.stdout, named, result.stdout)
+                    kept = [path.read_text() for path in (self.project / "tests" / "tmp" / "55").rglob("MEMORY.md")]
+                    self.assertEqual(set(writes) - {expected}, set(kept) & set(writes) - {expected})
+
+    def test_a_move_that_broke_off_goes_on(self):
+        old, new = self.old_project(), self.project / "_team"
+        (new / "decisions").mkdir(parents=True)
+        (new / "changes").mkdir()
+        (new / "changes" / "half.md.123.part").write_text("ha")
+        (new / "teams" / "linux" / "auto").mkdir(parents=True)
+        shutil.copy2(old / "auto" / "MEMORY.md", new / "teams" / "linux" / "auto" / "MEMORY.md")
+        (old / "auto" / "MEMORY.md").write_text("- a note from after it broke off\n")
+        before = self.files(old)
+        self.assertEqual(self.decide("Written after it broke off").parent, old / "decisions")
+        self.mem("move")
+        self.assertEqual(len(list((new / "decisions").iterdir())), 2)
+        self.assertEqual((new / "teams" / "linux" / "auto" / "MEMORY.md").read_bytes(), before["auto/MEMORY.md"])
+
+        shutil.copytree(next((self.project / "tests" / "tmp" / "55").glob("_*")), old)  # now it broke off after the switch
+        later = new / "teams" / "linux" / "auto" / "MEMORY.md"
+        later.write_text("- a note, and one more\n")
+        self.assertIn("_memory is there again", self.hook("SessionStart"))
+        self.mem("move")
+        self.assertEqual((old.exists(), later.read_text()), (False, "- a note, and one more\n"))
+
+    def test_no_folder_of_the_memory_gets_into_a_commit_also_when_the_one_from_before_is_there_again(self):
+        self.old_project()
+        self.git(self.project, "init", "-q")
+        for direction, before, notes in ((), "_memory", "auto"), (("--back",), "_team", "teams/linux/auto"):
+            def write_again():
+                (self.project / before / notes).mkdir(parents=True)
+                (self.project / before / notes / "late.md").write_text("a note at the old path")
+                (self.project / before / "here.txt").write_text("linux")
+
+            self.mem("move", *direction)
+            write_again()
+            self.mem("move", *direction)
+            self.assertNotRegex(self.git(self.project, "status", "--porcelain", "-uall"), "_memory|_team")
+            write_again()
+            self.hook("SessionStart")
+            self.assertNotRegex(self.git(self.project, "status", "--porcelain", "-uall"), "_memory|_team")
+            shutil.rmtree(self.project / before)
+
+    def test_the_file_with_the_name_of_the_team_leads_nowhere_else(self):
+        self.old_project()
+        self.mem("move")
+        before = self.files(self.base)
+        for name in ("../../docs", (self.base / "outside").as_posix(), "..", ""):
+            (self.project / "_team" / "here.txt").write_text(name)
+            self.assertIn("here.txt does not hold the name of a team", self.hook("Stop", last_assistant_message="the last words"), name)
+            self.assertIn("here.txt does not hold the name of a team", self.hook("SessionStart"), name)
+            self.assertEqual(self.files(self.base, ["here.txt"]), {path: content for path, content in before.items() if not path.endswith("here.txt")}, name)
+
+    def test_the_way_back_keeps_what_was_written_since(self):
+        old, new = self.old_project(), self.project / "_team"
+        self.hook("SessionStart")
+        self.mem("move")
+        record = self.decide("After the move")
+        (new / "teams" / "linux" / "auto" / "MEMORY.md").write_text("- a note from after the move\n")
+        self.hook("Stop", last_assistant_message="words after the move")
+        expected = {name.removeprefix("teams/linux/"): content for name, content in self.files(new, ["here.txt"]).items()}
+        self.mem("move", "--back")
+        self.assertFalse(new.exists())
+        self.assertEqual(self.files(old), expected)
+        self.assertTrue((old / "decisions" / record.name).is_file())
+        self.assertEqual(self.settings()["autoMemoryDirectory"], (old / "auto").as_posix())
+        self.assertEqual(self.decide("And on").parent, old / "decisions")
+        self.mem("move")
+        self.assertEqual(len(list((new / "decisions").iterdir())), 3)
+
+    def settings(self):
+        return json.loads((self.project / ".claude" / "settings.local.json").read_text())
+
     # where the memory lives
 
     def test_one_memory_folder_from_everywhere_in_the_project(self):
@@ -72,21 +332,21 @@ class MemoryTest(unittest.TestCase):
         self.git(self.project, "worktree", "add", "-q", str(outside), "-b", "one")
         self.git(self.project, "worktree", "add", "-q", str(inside), "-b", "two")
         for folder in (self.project, nested, inner, outside, inside):
-            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_memory" / "decisions", folder)
+            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_team" / "decisions", folder)
         relative = self.base / "work" / "relative"
         self.git(self.project, "worktree", "add", "-q", str(relative), "-b", "three")
         (relative / "deep").mkdir()
         (relative / ".git").unlink()  # hidden on Windows, so it cannot be written over
         (relative / ".git").write_text("gitdir: ../project/.git/worktrees/relative\n")
         for folder in (relative, relative / "deep"):
-            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_memory" / "decisions", folder)
-        self.assertEqual([path for path in self.base.rglob("_memory")], [self.project / "_memory"])
+            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_team" / "decisions", folder)
+        self.assertEqual([path for path in self.base.rglob("_team")], [self.project / "_team"])
 
     def test_a_project_without_git(self):
         sub = self.project / "sub"
         sub.mkdir()
         self.decide()
-        self.assertEqual(self.decide(cwd=sub).parent, self.project / "_memory" / "decisions")
+        self.assertEqual(self.decide(cwd=sub).parent, self.project / "_team" / "decisions")
 
     def folder_of_repositories(self):
         """A project folder that is no repository and holds two, the harness and a service, each with a worktree outside of the project."""
@@ -105,22 +365,22 @@ class MemoryTest(unittest.TestCase):
         folders = self.folder_of_repositories()
         self.hook("SessionStart", source="startup")
         for folder in (self.project, *folders):
-            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_memory" / "decisions", folder)
-        self.assertEqual([path for path in self.base.rglob("_memory")], [self.project / "_memory"])
+            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_team" / "decisions", folder)
+        self.assertEqual([path for path in self.base.rglob("_team")], [self.project / "_team"])
 
     def test_the_harness_never_gets_a_memory_of_its_own(self):
         """Also when the project has none yet, and in a copy that got one before this was so."""
         harness, _, tree, *_ = self.folder_of_repositories()
-        self.assertEqual(self.decide(cwd=tree).parent, self.project / "_memory" / "decisions")
-        shutil.copytree(self.project / "_memory", harness / "_memory")
-        self.assertEqual(self.decide("Another one", cwd=harness).parent, self.project / "_memory" / "decisions")
+        self.assertEqual(self.decide(cwd=tree).parent, self.project / "_team" / "decisions")
+        shutil.copytree(self.project / "_team", harness / "_team")
+        self.assertEqual(self.decide("Another one", cwd=harness).parent, self.project / "_team" / "decisions")
 
     def test_a_repository_with_a_memory_keeps_it(self):
         _, _, _, service, deep, tree = self.folder_of_repositories()
         self.hook("SessionStart", service, source="startup")
         self.hook("SessionStart", source="startup")
         for folder in (service, deep, tree):
-            self.assertEqual(self.decide(cwd=folder).parent, service / "_memory" / "decisions", folder)
+            self.assertEqual(self.decide(cwd=folder).parent, service / "_team" / "decisions", folder)
 
     def test_a_repository_with_its_own_copy_of_the_component_is_a_project_of_its_own(self):
         """Before it has a memory too: otherwise its records, and its tasks, went to the project around it."""
@@ -132,8 +392,8 @@ class MemoryTest(unittest.TestCase):
         self.git(separate, "commit", "-q", "--allow-empty", "-m", "first")  # the copy is not in git, so the worktree has none
         self.git(separate, "worktree", "add", "-q", str(tree), "-b", "one")
         for folder in (tree, separate, separate / ".claude" / "skills"):
-            self.assertEqual(self.decide(cwd=folder).parent, separate / "_memory" / "decisions", folder)
-        self.assertEqual(list((self.project / "_memory" / "decisions").iterdir()), [])
+            self.assertEqual(self.decide(cwd=folder).parent, separate / "_team" / "decisions", folder)
+        self.assertEqual(list((self.project / "_team" / "decisions").iterdir()), [])
 
     def test_a_worktree_inside_the_harness_of_a_repository(self):
         self.git(self.project, "init", "-q")
@@ -141,8 +401,8 @@ class MemoryTest(unittest.TestCase):
         tree = self.project / ".claude" / "worktrees" / "one"
         self.git(self.project, "worktree", "add", "-q", str(tree), "-b", "one")
         for folder in (tree, self.project / ".claude", self.project):
-            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_memory" / "decisions", folder)
-        self.assertEqual(list(self.base.rglob("_memory")), [self.project / "_memory"])
+            self.assertEqual(self.decide(cwd=folder).parent, self.project / "_team" / "decisions", folder)
+        self.assertEqual(list(self.base.rglob("_team")), [self.project / "_team"])
 
     def test_only_a_record_or_a_new_chat_creates_the_folder(self):
         for command in (["list", "decision"], ["digest"], ["check"], ["changelog"]):
@@ -154,7 +414,7 @@ class MemoryTest(unittest.TestCase):
             folder.mkdir(exist_ok=True)
             self.assertEqual(self.hook("SessionStart", folder, source="startup"), "")
             self.assertIn("no memory folder is created", self.mem("list", "decision", cwd=folder, fails=True))
-            self.assertFalse((folder / "_memory").exists())
+            self.assertFalse((folder / "_team").exists())
 
     def test_nothing_else_is_written_in_the_project_root(self):
         self.git(self.project, "init", "-q")
@@ -163,7 +423,7 @@ class MemoryTest(unittest.TestCase):
         self.hook("Stop", last_assistant_message="done")
         self.hook("PostCompact", compact_summary="summary", trigger="auto")
         self.hook("SubagentStop", agent_id="a1", agent_type="x", last_assistant_message="report")
-        self.assertEqual(sorted(path.name for path in self.project.iterdir()), [".claude", ".git", "_memory"])
+        self.assertEqual(sorted(path.name for path in self.project.iterdir()), [".claude", ".git", "_team"])
         self.assertEqual([path.name for path in (self.project / ".claude").iterdir()], ["settings.local.json"])
         status = subprocess.run(["git", "-C", str(self.project), "status", "--porcelain", "-uall"], capture_output=True, text=True).stdout
         self.assertEqual(status, "")
@@ -177,7 +437,7 @@ class MemoryTest(unittest.TestCase):
         (folder / "settings.local.json").write_text('{"permissions": {"allow": ["Read"]}}')
         self.hook("SessionStart", source="startup")
         first = (folder / "settings.local.json").read_text(encoding="utf-8")
-        self.assertEqual(json.loads(first), {"permissions": {"allow": ["Read"]}, "autoMemoryDirectory": (self.project / "_memory" / "auto").as_posix()})
+        self.assertEqual(json.loads(first), {"permissions": {"allow": ["Read"]}, "autoMemoryDirectory": (self.project / OWN / "auto").as_posix()})
         self.hook("SessionStart", source="startup")
         self.assertEqual((folder / "settings.local.json").read_text(encoding="utf-8"), first)
         self.assertIn("docs/plans/try-it/try-it.md", self.mem("new", "task", "Try it", text="Because."))
@@ -197,7 +457,7 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("Made before the move", self.hook("SessionStart", moved, source="startup"))
         for project in (self.project, moved):
             settings = json.loads((project / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
-            self.assertEqual(settings["autoMemoryDirectory"], (project / "_memory" / "auto").as_posix())
+            self.assertEqual(settings["autoMemoryDirectory"], (project / OWN / "auto").as_posix())
 
     def test_broken_settings_are_not_overwritten(self):
         (self.project / ".claude").mkdir()
@@ -212,7 +472,7 @@ class MemoryTest(unittest.TestCase):
         (old / "MEMORY.md").write_text("- old note", encoding="utf-8")
         transcript = str(old.parent / f"{CHAT}.jsonl")
         self.assertIn("were copied", self.hook("SessionStart", source="startup", transcript_path=transcript))
-        new = self.project / "_memory" / "auto" / "MEMORY.md"
+        new = self.project / OWN / "auto" / "MEMORY.md"
         self.assertEqual(new.read_text(encoding="utf-8"), "- old note")
         self.assertTrue((old / "MEMORY.md").exists())
         new.write_text("- newer", encoding="utf-8")
@@ -232,7 +492,7 @@ class MemoryTest(unittest.TestCase):
         (old / "late.md").write_text("late", encoding="utf-8")
         (old / "MEMORY.md").write_text("- old note\n- late", encoding="utf-8")
         self.assertIn("2 files", self.hook("SessionStart", **start))
-        new = self.project / "_memory" / "auto"
+        new = self.project / OWN / "auto"
         self.assertEqual(((new / "late.md").read_text(), (new / "MEMORY.md").read_text()), ("late", "- old note\n- late"))
         (new / "MEMORY.md").write_text("- changed here", encoding="utf-8")
         self.assertNotIn("were copied", self.hook("SessionStart", **start))
@@ -244,7 +504,7 @@ class MemoryTest(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "only Windows gives one folder two spellings")
     def test_a_deleted_note_stays_deleted_when_the_folder_is_spelled_differently(self):
         old, start = self.old_memory(self.project)
-        new = self.project / "_memory" / "auto" / "MEMORY.md"
+        new = self.project / OWN / "auto" / "MEMORY.md"
         new.parent.mkdir(parents=True)
         new.write_text("- old note", encoding="utf-8")
         self.assertNotIn("were copied", self.hook("SessionStart", **start))
@@ -262,7 +522,7 @@ class MemoryTest(unittest.TestCase):
         old, start = self.old_memory(self.project, "- outer")
         (old / "outer.md").write_text("outer", encoding="utf-8")
         self.assertIn("by hand", self.hook("SessionStart", **start))
-        self.assertEqual((self.project / "_memory" / "auto" / "outer.md").read_text(), "outer")
+        self.assertEqual((self.project / OWN / "auto" / "outer.md").read_text(), "outer")
 
     @unittest.skipUnless(sys.platform == "win32", "exclusive locks are a Windows matter")
     def test_a_locked_old_note_is_copied_the_next_time(self):
@@ -274,7 +534,7 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("will be tried again", self.hook("SessionStart", **start))
         ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(lock))
         self.hook("SessionStart", **start)
-        self.assertEqual((self.project / "_memory" / "auto" / "MEMORY.md").read_text(), "- old note")
+        self.assertEqual((self.project / OWN / "auto" / "MEMORY.md").read_text(), "- old note")
 
     def test_a_read_only_exclude_file_does_not_stop_the_connection(self):
         self.git(self.project, "init", "-q")
@@ -284,7 +544,7 @@ class MemoryTest(unittest.TestCase):
         text = self.hook("SessionStart", **self.old_memory(self.project)[1])
         exclude.chmod(0o666)
         self.assertNotIn("systemMessage", text)
-        self.assertTrue((self.project / "_memory" / "auto" / "MEMORY.md").exists())
+        self.assertTrue((self.project / OWN / "auto" / "MEMORY.md").exists())
         self.assertTrue((self.project / ".claude" / "settings.local.json").exists())
 
     # records
@@ -322,7 +582,7 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("Checked:", self.mem("new", "change", "x", text="did it", fails=True))
         self.assertIn("empty", self.mem("new", "change", "x", fails=True))
         self.assertIn("no decision with the id zzzz", self.mem("new", "decision", "x", "--by", "user", "--replaces", "zzzz", text="Why: y", fails=True))
-        self.assertEqual(list((self.project / "_memory").glob("*s/*.md")), [])
+        self.assertEqual(list((self.project / "_team").glob("*s/*.md")), [])
 
     def test_a_file_that_another_chat_is_replacing_is_read_a_moment_later(self):
         sys.path.insert(0, str(MEM.parent))
@@ -338,7 +598,7 @@ class MemoryTest(unittest.TestCase):
         self.assertEqual(len(set(paths)), 48)
         titles = self.mem("list", "decision")
         self.assertTrue(all(f"Decision {number} (" in titles for number in range(48)))
-        self.assertEqual([path.name for path in (self.project / "_memory" / "local" / "chats").iterdir()], [f"{CHAT}.md"])
+        self.assertEqual([path.name for path in (self.project / OWN / "local" / "chats").iterdir()], [f"{CHAT}.md"])
 
     def test_hebrew_text_and_paths(self):
         project = self.base / "work" / HEBREW
@@ -364,10 +624,10 @@ class MemoryTest(unittest.TestCase):
 
     def test_subagents(self):
         self.hook("SessionStart", source="startup")
-        self.assertIn("_memory", json.loads(self.hook("SubagentStart", agent_id="a1", agent_type="Explore"))["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("_team", json.loads(self.hook("SubagentStart", agent_id="a1", agent_type="Explore"))["hookSpecificOutput"]["additionalContext"])
         self.hook("SubagentStop", agent_id="a1", agent_type="Explore", last_assistant_message="Found three files.")
         self.hook("SubagentStop", agent_id="a2", last_assistant_message="internal")
-        reports = list((self.project / "_memory" / "local" / "reports").iterdir())
+        reports = list((self.project / OWN / "local" / "reports").iterdir())
         self.assertEqual(len(reports), 1)
         self.assertIn("Found three files.", reports[0].read_text(encoding="utf-8"))
 
@@ -398,13 +658,13 @@ class MemoryTest(unittest.TestCase):
 
     def test_format_file_saved_with_a_byte_order_mark(self):
         self.hook("SessionStart", source="startup")
-        path = self.project / "_memory" / "format.json"
+        path = self.project / "_team" / "format.json"
         path.write_text('{"schema": 1, "record_language": "French"}', encoding="utf-8-sig")
         self.assertIn("written in French", self.hook("SessionStart", source="startup"))
 
     def test_the_start_text_stays_short(self):
         self.hook("SessionStart", source="startup")
-        folder = self.project / "_memory"
+        folder = self.project / "_team"
         for number in range(300):
             for kind in ("decision", "handoff"):
                 (folder / f"{kind}s" / f"20260101T000000Z-{number:04}-x.md").write_text(f"---\ntype: {kind}\nid: 20260101T000000Z-{number:04}\nby: user\n---\n# {'Long title ' * 14}{number}\n")
@@ -418,7 +678,7 @@ class MemoryTest(unittest.TestCase):
 
     def test_unknown_structure_version(self):
         self.hook("SessionStart", source="startup")
-        (self.project / "_memory" / "format.json").write_text('{"schema": 99}')
+        (self.project / "_team" / "format.json").write_text('{"schema": 99}')
         self.assertIn("structure version 99", self.hook("SessionStart", source="startup"))
         self.assertIn("does not know", self.mem("list", "decision", fails=True))
 
@@ -455,7 +715,7 @@ class MemoryTest(unittest.TestCase):
         self.mem("new", "change", "Report handles an empty table", text="Checked: one real run.\nNot checked: large files.")
         self.assertRegex(self.mem("changelog"), r"(?s)## \d{4}-\d\d-\d\d\n- Report handles an empty table")
         self.assertEqual(self.mem("check"), "no problems found")
-        (self.project / "_memory" / "auto" / "MEMORY.md").write_text("- x\n" * 250)
+        (self.project / OWN / "auto" / "MEMORY.md").write_text("- x\n" * 250)
         self.assertIn("250 lines", self.mem("check"))
 
     # the component itself

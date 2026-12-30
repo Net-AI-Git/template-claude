@@ -12,7 +12,7 @@ from unittest import mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from test_memory import MEM, PYTHON, MemoryTest, main
+from test_memory import MEM, OWN, PYTHON, MemoryTest, main
 
 URL = "https://github.com/owner/project"
 
@@ -94,7 +94,7 @@ class TaskTest(unittest.TestCase):
         self.mem, issues = load("mem"), load("issues")
         self.github = GitHub(issues.GitHubError)
         issues.run, self.mem.github = self.github.run, lambda: issues
-        self.mem.create_folder(self.root / "_memory")
+        self.mem.create_folder(self.root)
         (self.root / "plans").mkdir()
 
     def tearDown(self):
@@ -262,7 +262,7 @@ class TaskTest(unittest.TestCase):
         self.assertIn("nothing was synced: fatal: not a git repository", self.sync())
         self.run_command("repository", "github.com/owner/project")
         self.assertIn(f"Issue opened: a: {URL}/issues/1", self.sync())
-        self.assertEqual((self.sync(), self.mem.read_format(self.root / "_memory")["record_language"]), ("", "English"))
+        self.assertEqual((self.sync(), self.mem.read_format(self.root / "_team")["record_language"]), ("", "English"))
         self.assertNotIn(URL, "".join(file.read_text(encoding="utf-8") for file in (self.root / ".claude").glob("**/*") if file.is_file()))
         self.github.may_write = False
         self.assertIn("nothing was synced: this account may not write to", self.sync())
@@ -449,7 +449,7 @@ class TaskTest(unittest.TestCase):
             self.write(name)
         self.sync()
         self.run_command("next", "a")
-        lock = self.root / "_memory" / "local" / "sync.lock"
+        lock = self.root / OWN / "local" / "sync.lock"
         for start, end in ((lambda: setattr(self.github, "broken", ("issue", "edit")), lambda: setattr(self.github, "broken", ())),
                            (lambda: setattr(self.github, "origin", ""), lambda: setattr(self.github, "origin", URL)), (lock.touch, lock.unlink)):
             start()
@@ -465,7 +465,7 @@ class TaskTest(unittest.TestCase):
         """A sync there, or a command. Both computers have their own documents, and the Issues in common."""
         root, self.root = self.root, self.root / computer
         try:
-            self.mem.create_folder(self.root / "_memory")
+            self.mem.create_folder(self.root)
             if not arguments:
                 return self.sync()
             with mock.patch.object(self.mem, "print", create=True) as printed:

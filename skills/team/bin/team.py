@@ -64,6 +64,7 @@ ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", "Harness En
 QUESTION_REFUSED = ("Only Team Lead and Task Manager ask the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{role} manages and does not carry out the work, so this change goes to a worker. {role} writes files only under {places}."
+MOVED = "The folder {old} of this project is now {new}. Use {path} instead, and the new folder from now on for every other path in the old one, also for your memory."
 EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 NOT_READY = "{chat} started this work without what makes it a member"
 ROLE_GIVEN = "{not_ready}: its {lacks} did not arrive. They come with this answer. Read them, and do this call again if it still fits the role."
@@ -87,7 +88,7 @@ ROOM_PAUSE = 30  # seconds between two looks of `room --wait`
 # --- members: one file each, written only by that member's own hook ---
 
 def team_folder(root: Path) -> Path:
-    return root / mem.FOLDER / "team"
+    return mem.own_folder(root) / "team"
 
 
 def read_members(root: Path) -> tuple:
@@ -154,7 +155,7 @@ def read_line(root: Path, name: str) -> str:
 
 
 def write_line(root: Path, name: str, line: str) -> None:
-    mem.create_folder(root / mem.FOLDER)
+    mem.create_folder(root)
     team_folder(root).mkdir(parents=True, exist_ok=True)
     mem.replace_file(team_folder(root) / name, line + "\n")
 
@@ -181,8 +182,9 @@ def from_the_night(root: Path) -> list:
     except ValueError:  # there was none
         last = (morning - timedelta(days=1)).replace(hour=NIGHT_STARTS)
     start, end = (moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") for moment in (last, morning))
-    questions = [record for record in mem.active(root / mem.FOLDER, "handoff") if record["title"].startswith(SAVED_QUESTION)]
-    decisions = [record for record in mem.active(root / mem.FOLDER, "decision") if start <= record.get("id", "") < end and record.get("by", "").startswith(LEAD)]
+    questions = [record for record in mem.active(mem.memory_folder(root), "handoff") if record["title"].startswith(SAVED_QUESTION)]
+    decisions = [record for record in mem.active(mem.memory_folder(root), "decision")
+                 if start <= record.get("id", "") < end and record.get("by", "").startswith(LEAD)]
     return [*(f"- [{mem.short_id(record)}] {mem.one_line(record['title'])}" for record in questions),
             *(f"- [{mem.short_id(record)}] You decided: {mem.one_line(record['title'])}" for record in decisions)]
 
@@ -419,7 +421,7 @@ def command_open(root: Path, asked: list) -> int:
         raise mem.MemError("the Claude Code program was not found, so nothing was opened")
     if not chat_language(root):
         raise mem.MemError("nothing was opened, because the language of the chats is not set. Set it with: team language <the language the user writes in>")
-    mem.create_folder(root / mem.FOLDER)
+    mem.create_folder(root)
     unreadable = [name for name in names if name not in known and member_file(root, name).exists()]
     for name in unreadable:  # a new chat would push out the one that has the role and its history
         print(f"{name}: not opened, because {member_file(root, name).as_posix()} cannot be read. Try again. If it is damaged, delete it to get a new chat")
@@ -602,13 +604,18 @@ def on_prompt(event: dict, root: Path) -> str:
         if not text and not from_other_chat and ROLE_LINE.search(prompt):
             return json.dumps({"systemMessage": "team: this chat did not join the team. The line with the role must be the first line of a message."})
         return answer("UserPromptSubmit", text, chat_name(root, name) if has_old_name else "", lost_notice(root, name, what)) if text else ""
-    mem.create_folder(root / mem.FOLDER)
+    mem.create_folder(root)
     text = join(root, event["session_id"], asked.group(1))
     name = member_name(root, event["session_id"])
     return answer("UserPromptSubmit", text, chat_name(root, name) if name else "")
 
 
 def on_tool(event: dict, root: Path) -> str:
+    asked = event.get("tool_input", {})
+    target = Path(event["cwd"], str(asked.get("file_path") or asked.get("notebook_path") or "")).resolve()
+    new_place = mem.new_place(root, target) if event["tool_name"] in ("Read", *EDIT_TOOLS) else None
+    if new_place:  # Claude Code keeps the path of the built-in memory in a chat until it is compacted
+        return refuse(MOVED.format(old=mem.OLD_FOLDER, new=mem.NEW_FOLDER, path=new_place.as_posix()))
     name = member_name(root, event["session_id"]) or os.environ.get(NEW_MEMBER, "")
     if not name:
         return ""
@@ -627,8 +634,7 @@ def on_tool(event: dict, root: Path) -> str:
         return answer("PreToolUse", told) if told else ""
     if not talks_with_the_user or event["tool_name"] not in EDIT_TOOLS:
         return ""
-    target = Path(event["cwd"], event["tool_input"].get("file_path") or event["tool_input"].get("notebook_path") or "").resolve()
-    places = [root / mem.FOLDER, mem.plans_dir(root)]
+    places = [mem.memory_folder(root), mem.plans_dir(root)]
     if any(place in target.parents for place in places):
         return ""
     return refuse(EDIT_REFUSED.format(role=role, places=" and ".join(place.as_posix() for place in places)))
@@ -643,7 +649,7 @@ def on_workflow_started(event: dict, root: Path) -> str:
 
 def sync_tasks(event: dict, root: Path) -> str:
     """Runs in the background while the lead works. Claude Code delivers its lines with the next message."""
-    stamp = root / mem.FOLDER / "local" / "last-sync"
+    stamp = mem.own_folder(root) / "local" / "last-sync"
     is_recent = stamp.exists() and time.time() - stamp.stat().st_mtime < SYNC_MINUTES * 60
     if is_recent or split_name(member_name(root, event["session_id"]))[0] != LEAD:
         return ""

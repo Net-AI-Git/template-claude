@@ -1,37 +1,50 @@
 # memory
 
-Keeps what happened in a project, for every chat: decisions, changes, handoffs, and Claude's built-in memory. Everything is in one folder at the project root, `_memory/`.
+Keeps what happened in a project, for every chat: decisions, changes, handoffs, and Claude's built-in memory. Everything is in one folder at the project root, `_team/`.
 
 ## Use it in another project
 1. Copy this whole folder to `.claude/skills/memory/` in the other project.
 2. Open the project and approve the trust question if it appears.
 3. Open a **new** chat. In a folder that was approved a moment ago, the first chat may start without the memory.
 
-Nothing else is needed. The first chat creates `_memory/`, and copies existing built-in memory into it without touching the originals. Claude's own notes go to the new folder from the second chat on. Python 3.9 or newer must be installed.
+Nothing else is needed. The first chat creates `_team/`, and copies existing built-in memory into it without touching the originals. Claude's own notes go to the new folder from the second chat on. Python 3.9 or newer must be installed.
 
 **Approval prompts:** in auto mode, records are written without a question. In other modes Claude Code asks before each one. To stop that, add this line to `permissions.allow` in `.claude/settings.local.json`: `"Bash(bash \"*/memory/bin/mem\" *)"`. The component never changes permissions by itself.
 
-Do not copy `_memory/`, `plans/` or `.claude/settings.local.json`: they belong to the project they were made in. Do not also install this component as a plugin at user level, or everything runs twice.
+Do not copy `_team/`, `plans/` or `.claude/settings.local.json`: they belong to the project they were made in. Do not also install this component as a plugin at user level, or everything runs twice.
 
 **Clean up what this replaces.** Two places for decisions drift apart:
 - A skill named `init-memory` in the project's `.claude/skills/`: delete it.
 - An instruction in the project's CLAUDE.md to write decisions somewhere else: change it to say that decisions are recorded with the `memory:record` skill.
 
+## Update from a version before 0.5.0
+The folder was named `_memory/` before. After the update everything goes on there, until you run this once in the project folder. Chats may stay open:
+
+`bash .claude/skills/memory/bin/mem move`
+
+1. **Before it,** make a backup of `_memory/` outside the project. The team needs a name (`team name <name>`), because its folder gets that name for good. Without a name nothing is moved, and the command says how to give one.
+2. **It copies and compares every file.** Then the new folder counts, and what was written in the meantime is taken over. The old folder goes as it was to `tests/tmp/55/`. The path of the built-in memory in `.claude/settings.local.json` is changed too.
+3. **It broke off, or a file was open in another program:** run the same command again, and it goes on where it stopped. When both folders hold a different version of a file, the one in the folder that counts stays. The command names the other one, which is kept in `tests/tmp/55/`.
+4. **A chat from before the move** still knows the old path of its built-in memory. The `team` component refuses it there and names the new one. Without that component the chat goes on writing to `_memory/`, and the start of the next chat says that the command has to run again.
+
+**Way back:** `bash .claude/skills/memory/bin/mem move --back`, and then the version from before. What was written since the move comes along. When `_team/` is damaged, take the backup instead: put it in the project folder as `_memory/`, move `_team/` out of the project, and install the version from before.
+
 ## Remove it
 1. In `.claude/settings.local.json`, delete `autoMemoryDirectory`. Delete `plansDirectory` only when its value is `./plans` and nobody chose that on purpose.
 2. Check that the file is still valid JSON: no comma after the last entry. When nothing is left in it, delete the file.
-3. Delete this folder. `_memory/` and `plans/` stay.
+3. Delete this folder. `_team/` and `plans/` stay.
 
 ## What is where
 | Place | Content | Written by |
 |---|---|---|
-| `_memory/decisions`, `changes`, `handoffs` | One file per record, never edited | Chats, with the `memory:record` skill |
-| `_memory/auto` | Claude's built-in memory | Claude |
-| `_memory/local` | Last state of each chat, compaction summaries, reports of subagents | Automatic |
-| `_memory/format.json` | Structure version, and the language of the records | Created once; the language may be changed. Also the repository of the tasks, when it was named |
+| `_team/decisions`, `changes`, `handoffs` | One file per record, never edited | Chats, with the `memory:record` skill |
+| `_team/teams/<team>/auto` | Claude's built-in memory | Claude |
+| `_team/teams/<team>/local` | Last state of each chat, compaction summaries, reports of subagents | Automatic |
+| `_team/here.txt` | The team of this computer, which is the name of its folder in `teams/`. A project that starts without a name gets the operating system: `linux`, `windows` or `mac`. It stays, also when the team gets another name later | Created once |
+| `_team/format.json` | Structure version, and the language of the records | Created once; the language may be changed. Also the repository of the tasks, when it was named |
 | `plans/<name>/<name>.md` | The document of one task: state, place in the queue, Issue. Everything else about the task sits beside it | Chats, the user, and the sync with GitHub |
 
-`_memory/` is kept out of git.
+`_team/` is kept out of git.
 
 ## What it does by itself
 At the start of a chat and after compaction it shows open handoffs, the latest decisions, and the open tasks in their order with the one that comes next. It never blocks a chat, and it says so when something failed.
@@ -41,7 +54,7 @@ Every task has a folder in `plans/` with its document, `plans/<name>/<name>.md`,
 
 - Another document of the task, such as `design.md`, goes into the same folder and is no task. A document is a task only while it has the name of its folder, so rename both or neither.
 - After an update from a version before 0.4.0, run `bash .claude/skills/memory/bin/mem folders` once, when no chat writes in a task. It moves each document from `plans/<name>.md` into its folder. Old records still name the old path.
-- When the tasks are in another repository, or the project folder is no git repository, name it once on each computer: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. The name is kept in `_memory/format.json`, which is not in git.
+- When the tasks are in another repository, or the project folder is no git repository, name it once on each computer: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. The name is kept in `_team/format.json`, which is not in git.
 - When Issues move to another repository, their documents get the new address and number at the next sync. Create the labels of the states and of the places (`order: 1` up to the last one in use) there **before** the move: GitHub drops a label that the new repository does not have. An Issue without a state comes in as `idea`, and one without a place goes to the end. A finished task keeps its closed Issue in the old repository.
 - `new task` and `state` bring their own task in line. `next` and `bash .claude/skills/memory/bin/mem sync` do it for all tasks, take in Issues that you opened, and name tasks whose pull request (`pr:` in the document) was merged and that are still open.
 - What changed on one side goes to the other. What changed on both is written on neither, and is reported at every sync until it is settled.
@@ -54,6 +67,6 @@ Every task has a folder in `plans/` with its document, `plans/<name>/<name>.md`,
 ## Known limits
 - A git worktree of a project that does not track `.claude/` has no copy of this component. Records written there with the full command still reach the main folder.
 - A nested project with its own `.claude/` needs its own copy of this component to connect its built-in memory. When the outer project is a git repository, the records of both go there. Otherwise the next line holds.
-- A folder or a repository that lies inside a folder with a `_memory/` counts as part of that outer project, unless the repository has a `_memory/` or its own copy of this component in `.claude/skills/memory`. `.claude` never gets one. Worktrees of a bare repository get a memory folder each.
+- A folder or a repository that lies inside a folder with a `_team/` counts as part of that outer project, unless the repository has a `_team/` or its own copy of this component in `.claude/skills/memory`. `.claude` never gets one. Worktrees of a bare repository get a memory folder each.
 - That an old note was not copied, because the new folder has other content under the same name, is said once. The old note stays in the old folder.
 - Nothing can write a careful record right before an automatic compaction. That is why records are written at once.
