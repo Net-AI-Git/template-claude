@@ -41,7 +41,7 @@ def run_git(folder: Path, *arguments: str, text: bytes = b"") -> bytes:
     programs = {name: shutil.which(name) for name in ("git", "gh")}
     if not all(programs.values()):
         raise ShareError("the git and gh programs are needed")
-    kept = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_SSH")  # the others can point to another repository, when a hook of git started this
+    kept = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")  # the others can point to another repository, when a hook of git started this
     environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_") or name.startswith(kept)}
     command = [programs["git"], "-c", "credential.helper=", "-c", f'credential.helper=!"{Path(programs["gh"]).as_posix()}" auth git-credential', *arguments]
     try:
@@ -66,10 +66,6 @@ def answer(folder: Path, *arguments: str) -> str:
         return ""
 
 
-def is_connected(folder: Path) -> bool:
-    return (folder / ".git").exists() and bool(answer(folder, "config", "memory.project"))
-
-
 def private_repository(folder: Path, address: str) -> dict:
     repository = issues.repository_of(folder, address)
     if repository.get("visibility") != "private":  # also `internal`, which a whole company can read
@@ -77,25 +73,23 @@ def private_repository(folder: Path, address: str) -> dict:
     return repository
 
 
-def head_of(folder: Path, address: str) -> str:
-    return run_git(folder, "ls-remote", address, BRANCH).decode("utf-8").partition("\t")[0]
-
-
 def connect(folder: Path, address: str) -> str:
     """Only an empty repository, or the one that already holds this folder, so that the records of two projects never meet."""
     url, project = private_repository(folder, address)["url"], folder.parent
-    before = {name: answer(folder, "config", name) for name in ("memory.project", "remote.origin.url")} if (folder / ".git").exists() else {}
-    if before.get("memory.project"):
+    before = {name: answer(folder, "config", name) for name in ("memory.project", "remote.origin.url")}
+    if before["memory.project"]:
         if before["remote.origin.url"] != url:
             raise ShareError(f"it goes to {before['remote.origin.url']} already")
         other = Path(before["memory.project"])
         if other != project and (other / folder.name / ".git").exists():
             raise ShareError(f"{url} belongs to the project in {other.as_posix()}, and this folder is a copy of it. Delete {(folder / '.git').as_posix()}, and name another repository")
     theirs = run_git(folder, "ls-remote", url).decode("utf-8").partition("\t")[0]
-    if theirs and not (before and answer(folder, "cat-file", "-t", theirs)):
+    if theirs and not answer(folder, "cat-file", "-t", theirs):
         raise ShareError(f"{url} is not empty, and what it holds does not come from this folder")
     run_git(folder, "init", "-q", "--template=", folder.as_posix())
-    for name, value in {"remote.origin.url": url, "remote.origin.fetch": "+refs/heads/*:refs/remotes/origin/*", "memory.project": project.as_posix()}.items():
+    if not theirs:  # what an earlier repository had does not count here
+        git(folder, "update-ref", "-d", PUSHED)
+    for name, value in {"remote.origin.url": url, "memory.project": project.as_posix()}.items():
         git(folder, "config", name, value)
     git(folder, "symbolic-ref", "HEAD", BRANCH)
     return url
@@ -164,13 +158,11 @@ def without_value(name: str) -> str:
 
 def push(folder: Path, tree: str, pushed: str, team: str) -> None:
     url = private_repository(folder, answer(folder, "config", "remote.origin.url"))["url"]
-    theirs = head_of(folder, url)
+    theirs = run_git(folder, "ls-remote", url, BRANCH).decode("utf-8").partition("\t")[0]
     if theirs != pushed and not (theirs and answer(folder, "cat-file", "-t", theirs)):  # a push that was killed at its end is known here
         raise ShareError(f"{url} holds something else than after the last push")
-    commit = theirs
-    if not theirs or answer(folder, "rev-parse", f"{theirs}^{{tree}}") != tree:
-        author = [part for name in ("user.name=memory", "user.email=memory@localhost") for part in ("-c", name)]
-        commit = git(folder, *author, "commit-tree", tree, *(["-p", theirs] if theirs else []), "-m", f"Memory of the team {team}").decode().strip()
-        git(folder, "push", "-q", url, f"{commit}:{BRANCH}")
+    author = [part for name in ("user.name=memory", "user.email=memory@localhost") for part in ("-c", name)]
+    commit = git(folder, *author, "commit-tree", tree, *(["-p", theirs] if theirs else []), "-m", f"Memory of the team {team}").decode().strip()
+    git(folder, "push", "-q", url, f"{commit}:{BRANCH}")
     for name in (PUSHED, BRANCH):
         git(folder, "update-ref", name, commit)

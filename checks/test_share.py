@@ -331,6 +331,17 @@ class ShareTest(unittest.TestCase):
         self.assertIn("Everything is there", self.mem("share", URL))
         self.assertIn(f"decisions/{name}", self.there())
 
+    def test_another_empty_repository_gets_everything(self):
+        """After a stop, and when the repository was deleted and made anew."""
+        self.connected()
+        for is_stopped in (True, False):
+            if is_stopped:
+                self.git(self.team, "config", "--unset", "memory.project")
+            shutil.rmtree(self.server)
+            self.git(self.base, "init", "-q", "--bare", str(self.server))
+            self.assertIn("Everything is there", self.mem("share", URL))
+            self.assertEqual(len([name for name in self.there() if name.startswith("decisions/")]), 1)
+
     # when something goes wrong
 
     def test_without_a_network_the_work_goes_on(self):

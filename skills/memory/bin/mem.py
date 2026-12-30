@@ -664,9 +664,9 @@ def not_pushed(root: Path) -> Path:
     return own_folder(root) / "local" / "not-pushed.txt"
 
 
-def push_memory(root: Path, wait: int = 0) -> "list | None":
+def push_memory(root: Path) -> "list | None":
     """Returns a line for each thing that is not on GitHub, and what is new among them is known by the file they are kept in. None: another chat pushes."""
-    lock = own_folder(root) / "local" / "push.lock"
+    lock, wait = own_folder(root) / "local" / "push.lock", PUSH_WAIT_SECONDS
     while not take_lock(lock):
         if wait <= 0:
             return None
@@ -681,7 +681,8 @@ def push_memory(root: Path, wait: int = 0) -> "list | None":
 
 
 def is_shared(root: Path) -> bool:
-    return memory_folder(root).name == NEW_FOLDER and (memory_folder(root) / ".git").exists() and load("share").is_connected(memory_folder(root))
+    memory = memory_folder(root)
+    return memory.name == NEW_FOLDER and (memory / ".git").exists() and bool(load("share").answer(memory, "config", "memory.project"))
 
 
 def push_after_turn(event: dict, root: Path, project: Path) -> str:
@@ -689,7 +690,7 @@ def push_after_turn(event: dict, root: Path, project: Path) -> str:
     if not is_shared(root):
         return ""
     before = read_file(not_pushed(root)) if not_pushed(root).is_file() else ""
-    new = [line for line in push_memory(root, PUSH_WAIT_SECONDS) or [] if line not in before.splitlines()]
+    new = [line for line in push_memory(root) or [] if line not in before.splitlines()]
     return json.dumps({"systemMessage": "\n".join(["The memory and its private repository:", *new])}) if new else ""
 
 
@@ -912,7 +913,7 @@ def command_share(root: Path, options: "argparse.Namespace") -> None:
         print(f"The memory of this project goes to {address}")
     elif not is_shared(root):
         raise MemError("the memory has no private repository yet. Name it once: share <address>")
-    lines = push_memory(root, PUSH_WAIT_SECONDS)
+    lines = push_memory(root)
     print("Another chat is pushing. The next turn brings the rest" if lines is None else "\n".join(lines) or "Everything is there")
 
 
