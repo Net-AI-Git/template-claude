@@ -713,10 +713,12 @@ class TeamTest(unittest.TestCase):
             self.assertEqual(self.use("Write", "lead", path), "", path)
 
     def test_gt_alone_owns_the_ground_truth(self):
-        texts = {role: self.join(role, role)["additionalContext"] for role in ("GT", "Team Lead", "AI Engineer")}
+        texts = {role: self.join(role, role)["additionalContext"] for role in ("GT", "AI Engineer")}
         for part in ("you alone create and update the test data", "**Not yours:** checking a result against the data, which stays with QA", "Each item names its source", "without an approval of the user, also at night"):
             self.assertIn(part, texts["GT"])
-        self.assertIn("goes to GT before the build. So does each merge that changed the code of a service, after it", texts["Team Lead"])
+        run_task = (TEAM / "skills" / "run-task" / "SKILL.md").read_text(encoding="utf-8")
+        for part in ("GT creates it before the build", "When the merge changed the code of a service, send it to GT"):
+            self.assertIn(part, run_task)
         self.assertIn("the ground truth that the result is measured against, which GT creates", texts["AI Engineer"])
 
     def test_a_member_is_told_which_approval_counts(self):
