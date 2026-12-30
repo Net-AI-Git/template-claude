@@ -875,26 +875,22 @@ def command_folders(root: Path, options: "argparse.Namespace") -> None:
     print("done")
 
 
-def refuse_unreadable(error: OSError) -> None:
-    if isinstance(error, PermissionError):  # and not a folder that a chat removed a moment ago
-        raise MemError(f"{error.filename} cannot be read, so the move stopped. Nothing is lost: make it readable and run the same command again")
-
-
 def take_over(source: Path, target: Path, team: str, copied: dict, is_through: bool = True) -> None:
     """Copies each file that the target does not have, or that changed since this move copied it, by the times in `copied`. When both sides changed, the folder
     that counts wins, and the other version stays in the folder that is put away, or is copied there, and is named."""
     import shutil  # slow to load, and every hook starts a new process
     aside, stays = target.parent / MOVED_AWAY / f"{target.name}-{now():%Y%m%dT%H%M%S%fZ}", source.with_name(source.name.replace(UNFINISHED, ""))
-    paths = [Path(folder, name) for folder, folders, files in os.walk(source, onerror=refuse_unreadable) for name in (*folders, *files)]
-    for old in sorted(path for path in paths if path.is_symlink() or path.is_file()):
-        if old.is_symlink():  # it can lead out of the project
-            if source.name.endswith(UNFINISHED):
-                print(f"A link was left out: {(stays / old.relative_to(source)).as_posix()}")
-            continue
+    for old in sorted([source, *source.rglob("*")]):
         new = target / (to_new if target.name == NEW_FOLDER else to_old)(old.relative_to(source), team)
-        if old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
-            continue
         try:
+            if old.is_symlink():  # it can lead out of the project
+                if source.name.endswith(UNFINISHED):
+                    print(f"A link was left out: {(stays / old.relative_to(source)).as_posix()}")
+                continue
+            if old.is_dir():
+                os.listdir(old)  # rglob passes over a folder that cannot be read, without a word
+            if not old.is_file() or old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
+                continue
             if new.is_file():
                 state = new.stat().st_mtime_ns
                 if new.read_bytes() == old.read_bytes():
@@ -942,8 +938,8 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     source, target = (root / NEW_FOLDER, root / OLD_FOLDER) if options.back else (root / OLD_FOLDER, root / NEW_FOLDER)
     require_memory(root)
     broken_off = [folder for name in (NEW_FOLDER, OLD_FOLDER) for folder in sorted((root / MOVED_AWAY).glob(f"{name}-*{UNFINISHED}"))]
-    if any(folder.is_symlink() for folder in (source, *broken_off)):
-        raise MemError(f"nothing was moved, because one of these is a link and can lead out of the project: {', '.join(folder.as_posix() for folder in (source, *broken_off))}")
+    if links := [folder.as_posix() for folder in (source, *broken_off) if folder.is_symlink()]:
+        raise MemError(f"nothing was moved, because this is a link and can lead out of the project: {', '.join(links)}")
     if not source.is_dir() and not broken_off:
         print(f"nothing to do: the memory is in {memory_folder(root).as_posix()}")
         return
