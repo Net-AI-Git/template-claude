@@ -661,7 +661,8 @@ def lines_for(title: str, items: list) -> list:
 def moving_lines(root: Path) -> list:
     if memory_folder(root).name == OLD_FOLDER:
         return [f"The memory is still in {OLD_FOLDER}. `{MEM_COMMAND} move` brings it to {NEW_FOLDER}, once. Run it only when the user or Team Lead says so."]
-    return [f"{OLD_FOLDER} is there again, because something still wrote to the old path. Run `{MEM_COMMAND} move`: it takes over what is new there."] if (root / OLD_FOLDER).exists() else []
+    is_written_to = any(path.is_file() and path.name != ".gitignore" for path in (root / OLD_FOLDER).rglob("*"))  # Claude Code creates empty folders at the old path
+    return [f"{OLD_FOLDER} is there again, because something still wrote to the old path. Run `{MEM_COMMAND} move`: it takes over what is new there."] if is_written_to else []
 
 
 def digest(root: Path) -> str:
@@ -874,15 +875,21 @@ def command_folders(root: Path, options: "argparse.Namespace") -> None:
     print("done")
 
 
+def refuse_unreadable(error: OSError) -> None:
+    if isinstance(error, PermissionError):  # and not a folder that a chat removed a moment ago
+        raise MemError(f"{error.filename} cannot be read, so the move stopped. Nothing is lost: make it readable and run the same command again")
+
+
 def take_over(source: Path, target: Path, team: str, copied: dict, is_through: bool = True) -> None:
     """Copies each file that the target does not have, or that changed since this move copied it, by the times in `copied`. When both sides changed, the folder
     that counts wins, and the other version stays in the folder that is put away, or is copied there, and is named."""
     import shutil  # slow to load, and every hook starts a new process
-    aside = target.parent / MOVED_AWAY / f"{target.name}-{now():%Y%m%dT%H%M%S%fZ}"
-    for old in sorted(path for path in source.rglob("*") if path.is_symlink() or path.is_file()):
+    aside, stays = target.parent / MOVED_AWAY / f"{target.name}-{now():%Y%m%dT%H%M%S%fZ}", source.with_name(source.name.replace(UNFINISHED, ""))
+    paths = [Path(folder, name) for folder, folders, files in os.walk(source, onerror=refuse_unreadable) for name in (*folders, *files)]
+    for old in sorted(path for path in paths if path.is_symlink() or path.is_file()):
         if old.is_symlink():  # it can lead out of the project
             if source.name.endswith(UNFINISHED):
-                print(f"A link was left out: {old.as_posix().replace(UNFINISHED, '')}")
+                print(f"A link was left out: {(stays / old.relative_to(source)).as_posix()}")
             continue
         new = target / (to_new if target.name == NEW_FOLDER else to_old)(old.relative_to(source), team)
         if old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
@@ -898,7 +905,7 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
                         continue
                     if memory_folder(target.parent) == target:
                         if source.name.endswith(UNFINISHED):  # else the last step names it, at the place where it stays
-                            print(f"Two versions: {new.as_posix()} stays, and the other one is {old.as_posix().replace(UNFINISHED, '')}")
+                            print(f"Two versions: {new.as_posix()} stays, and the other one is {(stays / old.relative_to(source)).as_posix()}")
                         continue
                     other = aside / new.relative_to(target)
                     other.parent.mkdir(parents=True, exist_ok=True)
@@ -912,7 +919,7 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
         except FileNotFoundError:  # a chat removed it a moment ago
             continue
         except PermissionError as error:
-            raise MemError(f"{error.filename} is open in another program. Nothing is lost: close it and run the same command again")
+            raise MemError(f"{error.filename} is open in another program or cannot be read. Nothing is lost: free it and run the same command again")
 
 
 def put_away(folder: Path, away: Path) -> Path:
