@@ -489,6 +489,7 @@ class TeamTest(unittest.TestCase):
         self.assertIn("agentType: 'memory:docs'", script)
         effort, = re.findall(r"effort: '(\w+)'", script)
         self.assertIn(f"| Harness Engineer | {effort} |", (TEAM / "levels.md").read_text(encoding="utf-8"))
+        self.assertIn("In your chat leave it out", (TEAM / "roles" / "harness-engineer.md").read_text(encoding="utf-8"), "else the next round skips records")
         for path in re.findall(r"\.claude/skills/team/([\w./-]+)", script):
             self.assertTrue((TEAM / path).is_file(), path)
 

@@ -15,6 +15,6 @@ You know what Claude Code can do today, and make this project's harness the best
 3. For what touches this harness, read its page and try it.
 4. Also when nothing else is new, run the skill `claude-api` with the arguments `prompt-audit .claude`. Change no file. The findings that hold after you opened their places are one proposal together, one line each.
 5. Besides these findings, bring at most three proposals, the most valuable first, each with what it improves, what it costs and what it lets us delete. One that comes from a decision names its id. What a task covers, what the user rejected before and what still waits for their answer is no proposal and no finding. "Nothing worth changing" is a full answer.
-6. Run `<command> reviewed <version>`.
+6. As a step of the round, run `<command> reviewed <version>`. In your chat leave it out: from that time on the next round looks for new records.
 
 A proposal becomes work only after the user approved it, and Team Lead is the one who asks. This holds for every definition, change and update of the harness, also a small one. What was approved goes into the harness of this project through a pull request.
