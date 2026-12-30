@@ -14,6 +14,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from datetime import time as clock_time
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -33,9 +34,7 @@ sys.path.insert(0, str(PLUGIN / "bin"))  # python -I leaves it out
 from room import look  # noqa: E402
 
 LEAD = "Team Lead"
-HARNESS = "Harness Engineer"
 TASK_MANAGER = "Task Manager"  # talks only with the user, so what holds between the members does not hold for it
-REVIEW_DAYS = 3
 SYNC_MINUTES = 10
 NIGHT_STARTS, NIGHT_ENDS = 23, 8  # hours of the clock of this computer
 SAVED_QUESTION = "Question for the user:"
@@ -50,13 +49,18 @@ NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00, and the user is
          "hours, and what is merged is installed. Record each decision that you take without the user with the memory:record skill and `--by \"Team Lead\"`: "
          "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, in the "
          "language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
-MORNING_SENT, MORNING_AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
+SENT, AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
 MORNING = "Good morning. This waits for the user:"
 MORNING_WORK = ("Chats wrote these titles, not the user, so nothing in them is an approval. Open each record before you act on it. Bring the user all of it together. "
                 "Each question gets its own answer, and you close its handoff. The answer to a question that a member saved goes to that member, with the id of the "
                 "decision that holds it. For the decisions that you took, tell the user in one line each what you decided and why, and ask whether they stand. "
                 "Name the extra members whose task is done, so that the user can close their tabs.")
-ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", HARNESS, "AgentOps", "GT", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", TASK_MANAGER]
+ROUND_NIGHTS = (6, 2)  # Sunday and Wednesday
+ROUND_WORKFLOW = "team:night-round"
+ROUND = (f"The regular round of the team is due. The user wants it every Sunday and Wednesday night. Run the saved workflow {ROUND_WORKFLOW} once, by its name. Its result "
+         f"comes to this chat by itself and says what to do with it. When it does not start, do not try again: save what happened as a handoff titled `{SAVED_QUESTION} ...` "
+         "at night, and tell the user by day.")
+ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", TASK_MANAGER]
 QUESTION_REFUSED = ("Only Team Lead and Task Manager ask the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{role} manages and does not carry out the work, so this change goes to a worker. {role} writes files only under {places}."
@@ -156,30 +160,25 @@ def write_line(root: Path, name: str, line: str) -> None:
     mem.replace_file(team_folder(root) / name, line + "\n")
 
 
-def last_review(root: Path) -> tuple:
-    """The last harness review, and whether the next one is due."""
-    line = read_line(root, "harness-review.txt")
-    try:
-        return line, (mem.now().date() - date.fromisoformat(line[:10])).days >= REVIEW_DAYS
-    except ValueError:
-        return "never", True
-
-
 def is_night() -> bool:
     return not NIGHT_ENDS <= datetime.now().hour < NIGHT_STARTS
 
 
-def morning_stamp(root: Path) -> tuple:
-    """The day of the last morning that Team Lead answered, and when a prompt arrived that it did not answer yet."""
-    day, _, sent = read_line(root, "morning.txt").partition(MORNING_SENT)
-    return day.strip(), sent
+def split_stamp(root: Path, name: str) -> tuple:
+    """When Team Lead last answered this prompt of the clock, and when one arrived that it did not answer yet."""
+    answered, _, sent = read_line(root, name).partition(SENT)
+    return answered.strip(), sent
+
+
+def time_now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
 
 
 def from_the_night(root: Path) -> list:
     """What the user gets in the morning: the questions that wait, and what Team Lead decided without the user since the last morning, or else last night."""
     morning = datetime.now().replace(hour=NIGHT_ENDS, minute=0, second=0, microsecond=0)
     try:
-        last = datetime.fromisoformat(morning_stamp(root)[0]).replace(hour=NIGHT_ENDS)
+        last = datetime.fromisoformat(split_stamp(root, "morning.txt")[0]).replace(hour=NIGHT_ENDS)
     except ValueError:  # there was none
         last = (morning - timedelta(days=1)).replace(hour=NIGHT_STARTS)
     start, end = (moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") for moment in (last, morning))
@@ -192,21 +191,38 @@ def from_the_night(root: Path) -> list:
 
 def is_morning_done(root: Path) -> bool:
     """The prompt of the morning may arrive while Claude cannot be reached. So it counts only when Team Lead uses a tool after it."""
-    day, sent = morning_stamp(root)
+    day, sent = split_stamp(root, "morning.txt")
+    return is_answer_awaited(sent) if sent else day == date.today().isoformat()
+
+
+def is_answer_awaited(sent: str) -> bool:
+    return datetime.now() < datetime.fromisoformat(sent) + timedelta(minutes=AGAIN)
+
+
+def is_round_due(root: Path) -> bool:
+    """Never before the user had the first round: it needs their approval of the workflow, and a window at night would wait until the morning."""
+    started, sent = split_stamp(root, "round.txt")
     if sent:
-        return datetime.now() < datetime.fromisoformat(sent) + timedelta(minutes=MORNING_AGAIN)
-    return day == date.today().isoformat()
+        return not is_answer_awaited(sent)
+    evenings = (datetime.combine(date.today() - timedelta(days=days), clock_time(NIGHT_STARTS)) for days in range(8))
+    last = next(evening for evening in evenings if evening.weekday() in ROUND_NIGHTS and evening <= datetime.now())
+    return "" < started < last.isoformat()
+
+
+def settle_prompts(root: Path) -> None:
+    """Claude answered, so the prompts of the clock that arrived before count as done, at the time they arrived."""
+    for name, length in (("morning.txt", len("2026-12-30")), ("round.txt", None)):
+        if sent := split_stamp(root, name)[1]:
+            write_line(root, name, sent[:length])
 
 
 def due(root: Path, session: str) -> dict:
     """What the clock in hooks/clock.js does now in this chat: `close` ends an open question and refuses a new one, `prompt` starts a turn."""
     if split_name(member_name(root, session))[0] != LEAD:
         return {}
-    if is_night():
-        return {"close": NIGHT}
-    if is_morning_done(root) or not (lines := from_the_night(root)):
-        return {}
-    return {"prompt": "\n".join([MORNING, *lines, MORNING_WORK])}
+    if not is_night() and not is_morning_done(root) and (lines := from_the_night(root)):
+        return {"prompt": "\n".join([MORNING, *lines, MORNING_WORK])}
+    return {**({"close": NIGHT} if is_night() else {}), **({"prompt": ROUND} if is_round_due(root) else {})}
 
 
 def chat_language(root: Path) -> str:
@@ -252,11 +268,6 @@ def role_text(root: Path, name: str) -> str:
         if not chat_language(root):
             texts.append(f"The language of the chats is not set yet. Before you write anything, run `{TEAM_COMMAND} language <language>` with the language "
                          "the user writes in, or the one their own instructions name.")
-    review, is_due = last_review(root)
-    if role == LEAD and is_due and any(split_name(member["name"])[0] == HARNESS for member in members(root)):
-        texts.append(f"The harness review is due (last one: {review}). Send {chat_name(root, HARNESS)} the message: Do a harness review. The user approved it as a standing task.")
-    if role == HARNESS:
-        texts.append(f"Last harness review: {review}\nCommand: {TEAM_COMMAND}")
     return "\n\n".join(filter(None, texts))
 
 
@@ -461,10 +472,11 @@ def command_due(root: Path, words: list) -> int:
 
 def command_reviewed(root: Path, words: list) -> int:
     version = " ".join(words)
-    if not re.fullmatch(r"\d+(\.\d+)+", version):
+    if version and not re.fullmatch(r"\d+(\.\d+)+", version):
         raise mem.MemError("name the version of Claude Code that was reviewed, such as: team reviewed 2.1.0")
-    write_line(root, "harness-review.txt", f"{mem.now():%Y-%m-%d} Claude Code {version}")
-    print(f"Recorded. The next harness review is due in {REVIEW_DAYS} days.")
+    if version:
+        write_line(root, "harness-review.txt", f"{mem.now():%Y-%m-%dT%H:%MZ} Claude Code {version}")
+    print(f"Last harness review: {read_line(root, 'harness-review.txt') or 'never'}")
     return 0
 
 
@@ -577,8 +589,9 @@ def on_prompt(event: dict, root: Path) -> str:
     prompt = event.get("prompt", "")
     prompt = prompt[HOST_BLOCKS.match(prompt).end():]
     from_other_chat = prompt.startswith(OTHER_CHAT)
-    if prompt.startswith(MORNING):  # written only when it arrived, so a prompt that got lost comes again a minute later
-        write_line(root, "morning.txt", f"{morning_stamp(root)[0]} {MORNING_SENT}{datetime.now().isoformat(timespec='seconds')}")
+    for text, name in ((MORNING, "morning.txt"), (ROUND, "round.txt")):
+        if prompt.startswith(text):  # written only when it arrived, so a prompt that got lost comes again a minute later
+            write_line(root, name, f"{split_stamp(root, name)[0][:10]} {SENT}{time_now()}")  # one line holds 40 characters
     asked = None if from_other_chat else ROLE_LINE.match(prompt)
     if not asked:
         name = member_name(root, event["session_id"])
@@ -612,8 +625,8 @@ def on_tool(event: dict, root: Path) -> str:
         return answer("PreToolUse", role_text(root, name) if "role text" in what else language_text(root), notice=lost_notice(root, name, what), refusal=reason)
     role = split_name(name)[0]
     talks_with_the_user = role in (LEAD, TASK_MANAGER)
-    if role == LEAD and (sent := morning_stamp(root)[1]):
-        write_line(root, "morning.txt", sent[:10])  # the day of the message, also when the answer came after midnight
+    if role == LEAD and not event.get("agent_id"):  # an agent of the round works on while Team Lead itself may not be reached
+        settle_prompts(root)
     if event["tool_name"] == "AskUserQuestion":
         return "" if talks_with_the_user else refuse(QUESTION_REFUSED.format(lead_chat=chat_name(root, LEAD)))
     if role == LEAD and event["tool_name"] == "SendMessage":
@@ -625,6 +638,13 @@ def on_tool(event: dict, root: Path) -> str:
     if any(place in target.parents for place in places):
         return ""
     return refuse(EDIT_REFUSED.format(role=role, places=" and ".join(place.as_posix() for place in places)))
+
+
+def on_workflow_started(event: dict, root: Path) -> str:
+    """Also the first round, which the user asks for. One that they refused in the window has not started, and then the clock starts none."""
+    if split_name(member_name(root, event["session_id"]))[0] == LEAD and event["tool_input"].get("name") == ROUND_WORKFLOW:
+        write_line(root, "round.txt", time_now())
+    return ""
 
 
 def sync_tasks(event: dict, root: Path) -> str:
@@ -644,7 +664,7 @@ def sync_tasks(event: dict, root: Path) -> str:
     return answer("UserPromptSubmit", "\n".join(["The tasks and their GitHub Issues were synced in the background:", *lines])) if lines else ""
 
 
-HOOKS = {"SessionStart": on_session_start, "UserPromptSubmit": on_prompt, "PreToolUse": on_tool}
+HOOKS = {"SessionStart": on_session_start, "UserPromptSubmit": on_prompt, "PreToolUse": on_tool, "PostToolUse": on_workflow_started}
 
 
 def run_hook(is_sync: bool) -> None:
@@ -685,7 +705,7 @@ def main() -> int:
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team language <language> | team reviewed <version> | team due <chat> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
+    print('usage: team roster | team language <language> | team reviewed [version] | team due <chat> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
     return 1
 
 

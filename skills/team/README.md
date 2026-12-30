@@ -29,7 +29,9 @@ Task Manager is the chat where you enter tasks, update them, set their order and
 
 Between 23:00 and 08:00, by the clock of the computer, no question comes to you by itself. Team Lead saves it, and a question that is still open on the screen at 23:00 is closed and saved too. The work goes on, and what is merged is installed. A merge into the main branch waits for you. When you write to Team Lead at night, it does what you ask and may ask you back. From 08:00 on you get together the questions that waited, and the decisions that Team Lead took without you since the morning message before, also by day, to approve or change. A member that is stuck on a question to you writes down where it stopped and pauses, another one takes the next task, and after your answer the first one goes on from there. When the task of an extra member is done, Team Lead tells you that you can close its tab. Task Manager answers you at any hour.
 
-Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. Three days after its last review, Team Lead sends it a new one the next time that chat is opened.
+Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones.
+
+**The regular round** tidies the memory and then reviews the harness, on the night of Sunday and of Wednesday from 23:00. When the computer was off, it starts at the next opening of the tab of Team Lead. It is a saved workflow, and each step is a new agent. Team Lead brings you all proposals together, those of the night in the morning. It begins only after you had the first round: ask Team Lead for it by day, and approve the workflow in the window that opens. In auto mode Claude Code asks only this once, and your yes also covers other workflows, in every project. In another mode choose the answer that does not ask again for this workflow.
 
 ## What is enforced, and what is only asked
 | Enforced by a hook | Written in the role |
@@ -48,12 +50,13 @@ The component never changes permissions. Without a rule in the project's setting
 | Place | Content |
 |---|---|
 | `roles/` | One text for each role, and one for everybody |
-| `agents/` | `team:qa` and `team:customer`, which start every check from nothing |
+| `agents/` | `team:qa` and `team:customer`, which start every check from nothing, and `team:harness-review`, a step of the regular round |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, `clock.js` looks once a minute at what is due, `level.js` is the part about the level of thinking, and `claude plugin test <this folder>` checks all three |
+| `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
 | `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
+| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `round.txt`: when the last regular round started. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, and `team language <language>` changes the language of the chats.
 
@@ -65,6 +68,7 @@ Delete this folder, and `_team/teams/<team>/team/`. Memory goes on without it. T
 - After a window reload a member sleeps until its tab is shown. Ask Team Lead to wake the team, or click the tab.
 - The clock of the quiet hours needs the tab of Team Lead to be open and awake. What the night saved comes when that tab opens again. When Claude cannot be reached at 08:00, it comes again every ten minutes until Team Lead answers.
 - A permission prompt at night still holds up the chat that it is in.
+- A step of the regular round that gets stuck holds up the ones after it. When the window is closed during a round, the rest of it does not run before the next one.
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
 - Not following that Stop hook needs Claude Code 2.1.287 or newer, and it does not work on an account of an organization: there Claude Code passes over this part of a component that a user installed. A member is then sent to the question window, is refused there, and loses a turn. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
 - The levels of thinking need Claude Code 2.1.299 or newer, and they do not work on an account of an organization, for the same reason. A chat then keeps the level that Claude Code gave it.

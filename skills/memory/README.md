@@ -24,7 +24,7 @@ The folder was named `_memory/` before. After the update everything goes on ther
 
 1. **Before it,** make a backup of `_memory/` outside the project. The team needs a name (`team name <name>`), because its folder gets that name for good. Without a name nothing is moved, and the command says how to give one.
 2. **It copies and compares every file.** Then the new folder counts, and what was written in the meantime is taken over. The old folder goes as it was to `tests/tmp/55/`. The path of the built-in memory in `.claude/settings.local.json` is changed too.
-3. **It broke off, or a file was open in another program:** run the same command again. It takes only what is missing or newer.
+3. **It broke off, or a file was open in another program:** run the same command again, and it goes on where it stopped. When both folders hold a different version of a file, the one in the folder that counts stays. The command names the other one, which is kept in `tests/tmp/55/`.
 4. **A chat from before the move** still knows the old path of its built-in memory. The `team` component refuses it there and names the new one. Without that component the chat goes on writing to `_memory/`, and the start of the next chat says that the command has to run again.
 
 **Way back:** `bash .claude/skills/memory/bin/mem move --back`, and then the version from before. What was written since the move comes along. When `_team/` is damaged, take the backup instead: put it in the project folder as `_memory/`, move `_team/` out of the project, and install the version from before.

@@ -917,9 +917,9 @@ def put_away(folder: Path, away: Path) -> Path:
     return away
 
 
-def finish_move(root: Path, away: Path, team: str, winner: str, copied: dict) -> None:
+def finish_move(away: Path, target: Path, team: str, winner: str, copied: dict) -> None:
     """The last step, for a folder that was put away. Its name says until the end that this is not done, so the next run does it when this one broke off."""
-    take_over(away, memory_folder(root), team, winner, copied)
+    take_over(away, target, team, winner, copied)
     print(f"The folder from before is {put_away(away, away.with_name(away.name.replace(UNFINISHED, ''))).as_posix()}, as it was.")
 
 
@@ -939,7 +939,7 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
     (root / MOVED_AWAY).mkdir(parents=True, exist_ok=True)
     write_once(root / MOVED_AWAY / ".gitignore", "*\n")
     for folder in broken_off:
-        finish_move(root, folder, team, "target", {})
+        finish_move(folder, memory_folder(root), team, "target", {})
     copied, winner = {}, "target"
     if memory_folder(root) == source:  # otherwise it is only there again, because something wrote to the old path
         winner, lock = "newer", own_folder(root) / "local" / "sync.lock"
@@ -957,7 +957,8 @@ def command_move(root: Path, options: "argparse.Namespace") -> None:
         time.sleep(SETTLE_SECONDS)
         take_over(source, target, team, winner, copied)
     if source.is_dir():
-        finish_move(root, put_away(source, root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%S%fZ}{UNFINISHED}"), team, winner, copied)
+        away = put_away(source, root / MOVED_AWAY / f"{source.name}-{now():%Y%m%dT%H%M%S%fZ}{UNFINISHED}")
+        finish_move(away, target, team, winner, copied)
     count = sum(path.is_file() for path in target.rglob("*"))
     print(f"The memory is in {target.as_posix()}: {count} files, each compared with the one before. The other direction: {MEM_COMMAND} move{'' if options.back else ' --back'}")
     if read_settings(root, "settings.local.json").get("autoMemoryDirectory"):
