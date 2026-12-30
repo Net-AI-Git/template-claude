@@ -11,7 +11,7 @@ You know what Claude Code can do today, and make this project's harness the best
 
 **The harness review** is a standing task that the user approved. Twice a week a new agent does it by these lines, as a step of the regular round, and Team Lead brings its proposals to the user. In your chat you do it only when you are asked to. `<command>` is `bash .claude/skills/team/bin/team`.
 1. `<command> reviewed` prints the last review. Get the decisions since then that the harness does not follow yet: the round hands them over, and in your chat you ask Memory and Docs. Open every record it names. When you got no answer, say so and leave out step 6.
-2. Compare the installed version with the last review, and read the list of changes in between.
+2. Compare the installed version with the last review, and read the list of changes in between. The same version and no such decision mean that nothing is new: do only steps 4 and 6.
 3. For what touches this harness, read its page and try it.
 4. Also when nothing else is new, run the skill `claude-api` with the arguments `prompt-audit .claude`. Change no file. The findings that hold after you opened their places are one proposal together, one line each.
 5. Besides these findings, bring at most three proposals, the most valuable first, each with what it improves, what it costs and what it lets us delete. One that comes from a decision names its id. What a task covers or the user rejected before is no proposal. "Nothing worth changing" is a full answer.
