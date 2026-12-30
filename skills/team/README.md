@@ -27,7 +27,7 @@ Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, Age
 
 Task Manager is the chat where you enter tasks, update them, set their order and ask where they stand. It starts no work: approve a task in the chat of Team Lead.
 
-Between 23:00 and 08:00, by the clock of the computer, Team Lead asks you nothing, installs nothing and merges nothing into the main branch. A question that is still open on the screen at 23:00 is closed. What waits is saved, the work goes on, and from 08:00 on you get all of it together. Task Manager answers you at any hour.
+Between 23:00 and 08:00, by the clock of the computer, no question comes to you by itself. Team Lead saves it, and a question that is still open on the screen at 23:00 is closed and saved too. The work goes on, and what is merged is installed. A merge into the main branch waits for you. When you write to Team Lead at night, it does what you ask and may ask you back. From 08:00 on you get together the questions that waited, and the decisions that Team Lead took without you, to approve or change. Task Manager answers you at any hour.
 
 Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones. Three days after its last review, Team Lead sends it a new one the next time that chat is opened.
 
@@ -36,7 +36,7 @@ Harness Engineer keeps up with Claude Code: it reads the official documentation,
 |---|---|
 | Only Team Lead and Task Manager can open a question window | Results and questions go to Team Lead |
 | A Stop hook that sends every chat to the question window is not followed in the chat of any other member. Not on an account of an organization, see the known limits | An approval that the user gave Team Lead counts for every member, with the id of its record |
-| Team Lead cannot open a question window at night either, and one that is open is closed | At night nothing is installed and nothing goes into the main branch |
+| At night Team Lead can open a question window only in answer to you, and one that is open at 23:00 is closed | At night nothing goes into the main branch without your order, and Team Lead records what it decides without you |
 | Team Lead and Task Manager cannot edit files outside `_memory/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
@@ -53,7 +53,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `hooks/` | What runs when. `register.js` is the part about the question window, `clock.js` looks once a minute at what is due, `level.js` is the part about the level of thinking, and `claude plugin test <this folder>` checks all three |
 | `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `morning.txt`: the last morning on which Team Lead got what the night had saved. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
+| `_memory/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the last harness review. `morning.txt`: the last morning on which Team Lead got what is from the night. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, and `team language <language>` changes the language of the chats.
 
