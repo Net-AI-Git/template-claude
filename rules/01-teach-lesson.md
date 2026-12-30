@@ -22,13 +22,13 @@ For every task type below, read the listed files **in order** before writing cod
 - **New feature** → [`03-code-layout.md`](03-code-layout.md) Sections 1, 4, 5 → [`05-error-and-logging.md`](05-error-and-logging.md) → [`06-observability.md`](06-observability.md) → [`11-services.md`](11-services.md).
 - **New service** → [`02-service-shape.md`](02-service-shape.md) → [`03-code-layout.md`](03-code-layout.md) Sections 2, 4, 5 → an existing `src/services/<feature_name>_service.py` as the shape reference → [`05-error-and-logging.md`](05-error-and-logging.md) → [`06-observability.md`](06-observability.md) → [`11-services.md`](11-services.md).
 - **New repository (or new repo method)** → [`03-code-layout.md`](03-code-layout.md) Sections 1, 3 → [`05-error-and-logging.md`](05-error-and-logging.md) → [`06-observability.md`](06-observability.md) → [`12-repositories.md`](12-repositories.md).
-- **DB connection / new DB method** → `src/repositories/db_repository.py` → [`03-code-layout.md`](03-code-layout.md) Section 3 (SQL placement) → [`12-repositories.md`](12-repositories.md) Section A.
+- **DB connection / new DB method** → `src/repositories/db_repository.py` → [`03-code-layout.md`](03-code-layout.md) Section 3 (SQL placement) → [`05-error-and-logging.md`](05-error-and-logging.md) → [`06-observability.md`](06-observability.md) → [`12-repositories.md`](12-repositories.md) Section A.
 - **Observability event** → [`06-observability.md`](06-observability.md) → [`05-error-and-logging.md`](05-error-and-logging.md) → `src/repositories/observability_repository.py` → [`12-repositories.md`](12-repositories.md) Section E.
-- **Monitor query** → [`03-code-layout.md`](03-code-layout.md) Section 3 (query placement) → [`12-repositories.md`](12-repositories.md) Section E → [`05-error-and-logging.md`](05-error-and-logging.md).
+- **Monitor query** → [`03-code-layout.md`](03-code-layout.md) Section 3 (query placement) → [`12-repositories.md`](12-repositories.md) Section E → [`05-error-and-logging.md`](05-error-and-logging.md) → [`06-observability.md`](06-observability.md).
 - **Dockerfile / container build** → approval first (`permissions.ask`) → [`21-docker.md`](21-docker.md).
 - **Helm chart** → [`22-helm.md`](22-helm.md).
 - **Observability audit tool (`observability_audit/`)** → [`24-observability-audit.md`](24-observability-audit.md).
-- **GPT / LLM repository** → [`03-code-layout.md`](03-code-layout.md) Section 3 (prompts, response models) → [`12-repositories.md`](12-repositories.md) Sections B and D → [`16-prompts.md`](16-prompts.md).
+- **GPT / LLM repository** → [`03-code-layout.md`](03-code-layout.md) Section 3 (prompts, response models) → [`05-error-and-logging.md`](05-error-and-logging.md) → [`06-observability.md`](06-observability.md) → [`12-repositories.md`](12-repositories.md) Sections B and D → [`16-prompts.md`](16-prompts.md).
 - **Pydantic schema** → [`03-code-layout.md`](03-code-layout.md) Sections 1, 3 → [`14-schemas.md`](14-schemas.md).
 - **Cross-cutting module (`config.py`, `conts.py`, `dependencies.py`)** → [`10-src-package.md`](10-src-package.md).
 - **Tests** → [`17-tests.md`](17-tests.md).
@@ -37,7 +37,7 @@ For every task type below, read the listed files **in order** before writing cod
 - **MCP tool** → [`03-code-layout.md`](03-code-layout.md) Sections 1 and 3 → [`19-tools.md`](19-tools.md) → [`05-error-and-logging.md`](05-error-and-logging.md) Section 4. The `add-mcp-tool` skill runs this end to end.
 - **Operational script** → [`18-scripts.md`](18-scripts.md).
 - **Static asset** → [`02-service-shape.md`](02-service-shape.md). Vendor files are replaced whole, never hand-edited.
-- **Redis usage** → [`03-code-layout.md`](03-code-layout.md) Sections 1 and 3 → [`12-repositories.md`](12-repositories.md) Section C.
+- **Redis usage** → [`03-code-layout.md`](03-code-layout.md) Sections 1 and 3 → [`05-error-and-logging.md`](05-error-and-logging.md) → [`06-observability.md`](06-observability.md) → [`12-repositories.md`](12-repositories.md) Section C.
 - **Fixture / sample data** → [`15-data.md`](15-data.md).
 
 ## SECTION 3: HARD RULE

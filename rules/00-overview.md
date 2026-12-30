@@ -62,7 +62,7 @@ A service root also carries its own `CLAUDE.md` — a short identity card the te
 
 - [`reference/agent_graph.py`](reference/agent_graph.py) · [`reference/agent_nodes.py`](reference/agent_nodes.py) · [`reference/agent_states.py`](reference/agent_states.py) · [`reference/checkpoint_repository.py`](reference/checkpoint_repository.py) — the canonical LangGraph agent every `agents/<agent>_graph.py` and `<agent>_nodes.py` mirrors.
 
-- [`reference/llm_repository.py`](reference/llm_repository.py) · [`reference/mcp_repository.py`](reference/mcp_repository.py) — the canonical LLM and MCP-client repositories every service's copies start from.
+- [`reference/llm_repository.py`](reference/llm_repository.py) · [`reference/mcp_repository.py`](reference/mcp_repository.py) — the canonical LLM and MCP-client repositories every service's copies start from. [`reference/llm_conts.py`](reference/llm_conts.py) is the block the LLM repository imports, merged into the service's `conts.py`.
 
 ## Universal constraints
 

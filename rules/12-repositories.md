@@ -28,11 +28,12 @@ themselves.
 - One per service, shared by every feature. Class name `LlmRepository`. The LLM client as a class-level attribute — no factory, no dataclass, no `lru_cache`. All methods `@staticmethod`.
 - `chat_model` is a class-level LangChain chat model built once, with the provider, model and parameters of D.1. `run_agent` builds `create_agent` with it; nothing else builds a chat model.
 - Two generic call paths, nothing else: `run_prompt(feature_name, user_content, response_model, state)` for a single model call, and `run_agent(feature_name, user_content, tools, max_tool_calls, response_model, state)` for an agent step where the model picks its own tools — it builds `create_agent` with `chat_model`, `ToolCallLimitMiddleware(run_limit=max_tool_calls, exit_behavior="error")` and the middleware that writes `agent.step` on every model and tool call and passes each tool result's status to `record_tool_status`, and runs it with `config={"run_name": feature_name}`. Reaching the limit fails the call. Each loads `prompts/<feature_name>.yaml`, uses `chat_model` and returns the parsed `<ResponseModel>`. A feature adds a prompt file and a response model — never a method or a repository.
-- Model parameters, message structure and response parsing are Section D. Canonical shape: [`reference/llm_repository.py`](reference/llm_repository.py).
+- Model parameters, message structure and response parsing are Section D. Canonical shape: [`reference/llm_repository.py`](reference/llm_repository.py), with [`reference/llm_conts.py`](reference/llm_conts.py) merged into the service's `conts.py`.
 
 ## SECTION C — General (every repository)
 - **Duplication across repositories is correct.** Each owns its own client, engine or session, and the logic lives directly in its methods. Never factor a shared caller, base class or dataclass out of two repositories — simplicity beats DRY at this layer.
 - HTTP calls use `httpx` — `httpx.AsyncClient` in async code. Never `requests` in async code: it blocks every request the service is serving until it returns.
+- Every TLS connection to another system verifies the certificate. For an internal or self-signed one, the client trusts a CA file whose path is read from env. Verification is never turned off.
 
 ---
 
@@ -42,8 +43,8 @@ themselves.
 
 ### D.1 — Loading and Parameters
 - Both load `prompts/<feature_name>.yaml` with `yaml.safe_load`. `run_prompt` passes `system_prompt` into the `messages` list; `run_agent` passes it as `create_agent(..., system_prompt=...)`.
-- Model parameters and the model name via `os.getenv()` are set once, inline where `chat_model` is built — never in a call, no `MODEL_PARAMS` constants.
-- The parameters are `temperature=0.3` unless the user states another value, and the fixed `seed=42`. `top_p` is not used.
+- The model parameters are the constants `LLM_TEMPERATURE` and `LLM_SEED` in `conts.py`, used once, where `chat_model` is built — never in a call. The model name comes from `os.getenv()`.
+- `LLM_TEMPERATURE` is `0.3` unless the user states another value, and `LLM_SEED` is always `42`. `top_p` is not used.
 - Every call goes to the one provider and model the service is configured with — no fallback or routing to another provider or model.
 
 ### D.2 — Message Structure
