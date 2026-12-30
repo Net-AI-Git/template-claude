@@ -158,14 +158,14 @@ import mem
 project, rename, copy = Path.cwd(), Path.rename, shutil.copy2
 """
         code = f"{start}{fault}\nsys.argv = ['mem', 'move', *{direction}]\nsys.exit(mem.main())"
-        return subprocess.run([PYTHON, "-c", code], cwd=self.project, env=self.env, capture_output=True, stdin=subprocess.DEVNULL, timeout=60).returncode
+        return subprocess.run([PYTHON, "-c", code], cwd=self.project, env=self.env, capture_output=True, stdin=subprocess.DEVNULL, timeout=60, text=True)
 
     def test_a_file_written_after_the_switch_reaches_the_new_folder_before_the_old_one_is_away(self):
         self.old_project()
-        killed = self.move_with("""
+        result = self.move_with("""
 time.sleep = lambda seconds: (project / "_memory" / "changes" / "slow.md").write_text("by a hook that started before the switch")
 Path.rename = lambda source, target: (rename(source, target), os._exit(9))""")
-        self.assertEqual((killed, (self.project / "_team" / "changes" / "slow.md").is_file()), (9, True))
+        self.assertEqual((result.returncode, (self.project / "_team" / "changes" / "slow.md").is_file()), (9, True))
 
     def test_a_move_that_broke_off_after_the_rename_is_finished_by_the_next_one_and_only_once(self):
         self.old_project()
@@ -188,7 +188,7 @@ shutil.copy2 = copy_or_refuse"""
             target = self.project / ("_memory" if direction else "_team")
             late = target / "changes" / "late.md"
             with self.subTest(code=code, direction=direction):
-                self.assertEqual((self.move_with(fault, *direction), late.exists()), (code, False))
+                self.assertEqual((self.move_with(fault, *direction).returncode, late.exists()), (code, False))
                 self.mem("move", *direction)
                 self.assertTrue(late.is_file())
                 self.assertEqual(self.settings()["autoMemoryDirectory"], (target / ("auto" if direction else "teams/linux/auto")).as_posix())
@@ -198,15 +198,15 @@ shutil.copy2 = copy_or_refuse"""
 
     def test_chats_that_write_without_a_pause_do_not_keep_the_move_from_ending(self):
         (self.old_project() / "changes" / "first.md").write_text("one")
-        ended = self.move_with("""
+        result = self.move_with("""
 def write_and_copy(source, target):
     if source.parent == project / "_memory" / "changes" and not (project / "_team" / "format.json").exists():
         (source.parent / f"{time.time_ns()}.md").write_text("one more")
     return copy(source, target)
 time.sleep = lambda seconds: None
 shutil.copy2 = write_and_copy""")
-        self.assertEqual(ended, 0)
-        self.assertGreater(len(list((self.project / "_team" / "changes").iterdir())), 5)
+        self.assertEqual(result.returncode, 0)
+        self.assertGreater(len(list((self.project / "_team" / "changes").iterdir())), 3)
 
     def test_of_two_versions_the_one_in_the_folder_that_counts_stays_and_the_other_one_is_kept(self):
         self.old_project()
@@ -226,6 +226,27 @@ shutil.copy2 = write_and_copy""")
                 self.assertEqual(index.read_text(), full)
                 kept = [path for path in (self.project / "tests" / "tmp" / "55").rglob("MEMORY.md") if path.read_text() == f"- one line {number}\n"]
                 self.assertEqual([path.as_posix() in said for path in kept], [True], said)
+
+    def test_a_file_that_is_written_after_the_switch_stays_as_the_folder_that_counts_has_it(self):
+        in_old, in_new = "_memory/auto/MEMORY.md", "_team/teams/linux/auto/MEMORY.md"
+        for writes, expected, named in (([in_new, in_old], in_new, True), ([in_old, in_new], in_new, True), ([in_new], in_new, False), ([in_old], in_old, False)):
+            for before in ("nothing", "a copy"):  # which a move that broke off left behind
+                shutil.rmtree(self.project)
+                self.project.mkdir()
+                old = self.old_project()
+                if before == "a copy":
+                    shutil.copytree(old / "auto", self.project / "_team" / "teams" / "linux" / "auto")
+                result = self.move_with(f"""
+def write(seconds):
+    for path in {writes}:
+        (project / path).write_text(path)
+        pause(0.02)
+pause, time.sleep = time.sleep, write""")
+                with self.subTest(writes=writes, before=before):
+                    self.assertEqual((result.returncode, (self.project / in_new).read_text()), (0, expected), result.stderr)
+                    self.assertEqual("Two versions" in result.stdout, named, result.stdout)
+                    kept = [path.read_text() for path in (self.project / "tests" / "tmp" / "55").rglob("MEMORY.md")]
+                    self.assertEqual(set(writes) - {expected}, set(kept) & set(writes) - {expected})
 
     def test_a_move_that_broke_off_goes_on(self):
         old, new = self.old_project(), self.project / "_team"
