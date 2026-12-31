@@ -72,6 +72,56 @@ xoxb-123456789012-{K}
 {"log": "one\\nDB_PASS={W}"}
 - name: DB_PASSWORD§  value: {W}
 {"name": "DB_PASSWORD", "value": "{W}"}
+| **Password:** | {W} |
+password1: {W}
+PASSWORD2={W}
+password is: {W}
+Password of admin: {W}
+password for the big database of the customer: {W}
+dbPass: "{W}"
+dbPass = "{W}"
+config["password"] = "{W}"
+os.environ["DB_PASSWORD"] = "{W}"
+os.getenv("DB_PASSWORD", "{W}")
+password: str = "{W}"
+password: str | None = "{W}"
+ENV DB_PASSWORD {W}
+docker login -u bob -p {W}
+tool --db-password {W}
+tool --client-secret {W}
+tool --access-token {W}
+CREATE USER bob WITH PASSWORD '{W}'
+CREATE USER bob IDENTIFIED BY '{W}'
+Authorization: Token {W}
+hvs.{K}{K}{K}
+ntn_{K}{K}{K}
+lin_api_{K}{K}{K}
+figd_{K}{K}{K}
+glsa_{K}{K}{K}
+nvapi-{K}{K}{K}
+sbp_{K}{K}{K}
+shpat_{K}{K}{K}
+NRAK-{K}{K}{K}
+dp.pt.{K}{K}{K}
+jina_{K}{K}{K}
+e2b_{K}{K}{K}
+csk-{K}{K}{K}
+AGE-SECRET-KEY-1{K}{K}{K}
+1//0g{K}{K}{K}
+PMAK-{K}{K}{K}
+tskey-{K}{K}{K}
+glrt-{K}{K}{K}
+ATBB{K}{K}{K}
+https://discord.com/api/webhooks/123456789/{K}{K}{K}
+password:§{W}
+Password:§§```text§{W}§```
+**DB password**:§§- `{W}`
+token =§    "{W}"
+password:¤{W}
+password¤: {W}
+סיסמא: {W}
+סיסמת הדאטהבייס: {W}
+הסיסמה לשרת: {W}
 password: <ab>{W}
 password: [ab]{W}
 password = ${ab}{W}
@@ -101,10 +151,15 @@ abc8Q~{K}{K}{K}abcd
 https://x.blob.core.windows.net/c?sv=2023&sig={K}{K}{K}{K}%3D
 -----BEGIN RSA {P} KEY-----
 """
-MADE_UP = [line.replace("{W}", W).replace("{K}", K).replace("{H}", "0123456789abcdef").replace("{P}", "PRIVATE").replace("§", "\n") for line in FORMS.strip().splitlines()]
+MADE_UP = [line.replace("{W}", W).replace("{K}", K).replace("{H}", "0123456789abcdef").replace("{P}", "PRIVATE").replace("§", "\n").replace("¤", "\u00a0") for line in FORMS.strip().splitlines()]
 GITHUB, AWS, SLACK = (next(line for line in MADE_UP if line.startswith(start)) for start in ("ghp_", "AKIA", "xoxb-"))
 HARMLESS = """The password is not written here. token: <your token>, password = ${PASSWORD}, password: $DB_PASSWORD, token = $(cat file), api_key: [see below]
 tokens: 120000, 59 of 59 pass, sk-learn, https://example.com:443/a@b, docker run -u 1000:1000, password: "", secret: {{ vault }}, pass: 12 checks, password = ...
+password:
+
+The next part of the text has 12 words. Token:
+- step one
+["password", "username"], data.get("token", ""), the password of the user, ENV PATH /usr/local/bin, a token is needed here, docker login, max_tokens: 4096
 """
 
 
@@ -279,6 +334,14 @@ class ShareTest(unittest.TestCase):
         (notes / "note-0.md").write_text("Taken out.\n")
         self.turn()
         self.assertEqual(self.there()["changes/note-0.md"], b"Taken out.\n")
+
+    def test_a_long_odd_text_does_not_hold_the_search_up(self):
+        self.connected()
+        for number, part in enumerate((" ", "`", "a", "- ", "1. ")):
+            (self.team / "changes" / f"odd-{number}.md").write_text("password:\n" + part * (100_000 // len(part)))
+        started = time.time()
+        self.assertEqual(self.turn(), "")
+        self.assertLess(time.time() - started, 20)
 
     def test_a_file_that_is_there_keeps_its_last_clean_version(self):
         self.connected()
@@ -630,7 +693,9 @@ class ShareTest(unittest.TestCase):
     def test_the_move_takes_the_repository_along(self):
         self.connected()
         (self.team / "here.txt").write_text("linux\n")
+        (next(self.team.glob("teams/*/local")) / "push.lock").write_text("")  # a push that runs now
         self.mem("move", "--back")
+        self.assertEqual(list(self.project.glob("_memory/**/push.lock")), [])
         self.assertEqual((self.turn(), (self.project / "_memory" / ".git").is_dir()), ("", True))
         self.assertEqual(list((self.project / "tests" / "tmp" / "55").glob("*/.git")), [])
         name = self.decide("In the old folder").name

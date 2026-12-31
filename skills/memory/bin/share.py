@@ -18,8 +18,11 @@ STAYS_HERE = ("here.txt", "**/*.part", "teams/*/local/chats/**",  # the last ans
 FILES = ("100644", "100755")  # the other modes are links and repositories
 PLACEHOLDER = r"(<[^>\n]{0,200}>|\[[^]\n]{0,200}\]|\$\{[^}\n]{0,200}\}|\$\([^)\n]{0,200}\)|\$(?-i:[A-Z][A-Z0-9_]*)|\.\.\.)(?=$|[\s\"'`*,;|.)<@\\])"
 VALUE = rf"(?![\"'`*\\]|{PLACEHOLDER})"  # a placeholder counts only when nothing comes after it
-NAMED = (r"((?<=[a-z0-9]_)pass(?![a-z])|(?<!(?<!\\)[a-z])pass(?=[\"'`]*\s*=)|passw(or)?ds?|passphrase|pwd|secret|token|credentials?|\u05e1\u05d9\u05e1\u05de\u05d4"  # the last one is Hebrew
-         r"|(api|access|account|private|secret|encryption|signing)[ _-]?key)([_-][\w-]{1,20})?( for [\w .-]{1,20}| \([^)\n]{1,30}\))?")
+NAMED = (r"(((?<=[a-z0-9]_)pass|(?-i:(?<=[a-z0-9])Pass))(?![a-z])|(?<!(?<!\\)[a-z])pass(?=[\"'`]*\s*=)|passw(or)?ds?|passphrase|pwd|secret|token|credentials?|\u05e1\u05d9?\u05e1\u05de(\u05d4|\u05d0|\u05ea|\u05d0\u05d5\u05ea)( [\w-]{1,20}){0,3}"  # the last one is Hebrew
+         r"|(api|access|account|private|secret|encryption|signing)[ _-]?key)([_-][\w-]{1,20}|[0-9]{1,3})?( is| (for|of) [\w .-]{1,40}| \([^)\n]{1,30}\))?")
+GAP = r"(?:[\"'`*_\\\]]|[^\S\n])*"
+SEPARATOR = rf"(=>|->|:{GAP}\||:[\w |\[\].]{{1,30}}=|[:=|]{{1,2}})"  # also `password: str = `
+NEXT_LINE = r"(?:\n[^\S\n]*(?:(?:```\w{0,20}|[*+-]|[0-9]{1,3}\.)[^\S\n]*)?){1,3}[\"'`]{0,3}(?=\S{0,99}[0-9])(?=\S{0,99}[^\W\d_])"  # a value there has a letter and a digit, as text follows more often
 START = r"(?<!(?<!\\)[a-z0-9])"  # also right after a written \n, as in a log
 # When in doubt a file stays here: a wrong hit costs one line, and what was pushed cannot be taken back
 SECRETS = {kind: re.compile(pattern, re.IGNORECASE) for kind, pattern in {  # a file name is in lower case, and has - for _
@@ -31,12 +34,15 @@ SECRETS = {kind: re.compile(pattern, re.IGNORECASE) for kind, pattern in {  # a 
     "a key of an AI service": START + r"((gsk|hf|pcsk|r8|lsv2_pt|lsv2_sk)_\w{20,}|(tvly|xai|pplx)-[\w-]{20,}|pa-[\w-]{40,})",
     "a key of a developer service": START + r"(glpat-[\w-]{16,}|(npm|dckr_pat|dop_v1)_[\w-]{20,}|pypi-[\w-]{30,}|atatt3[\w=-]{20,}|dapi[0-9a-f]{32})",
     "a key of a cloud or web service": START + r"(([rs]k_(live|test)|whsec)_\w{16,}|sg\.[\w-]{16,}\.[\w-]{16,}|[0-9]{8,10}:aa[\w-]{30,}|[\w~.-]{3}8q~[\w~.-]{30,}|sig=[\w%+/-]{20,})",
+    "a key of another service": START + r"(hvs\.|ntn_|lin_api_|figd_|glsa_|nvapi-|sbp_|shpat_|nrak-|dp\.pt\.|jina_|e2b_|csk-|age-secret-key-1|1//0g|pmak-|tskey-|glrt-|atbb|discord(app)?\.com/api/webhooks/[0-9]+/)[\w.-]{20,}",
     "a private key": r"-----begin [a-z ]*private key|putty-user-key-file",
-    "a token": START + r"(eyj[\w-]{10,400}\.eyj[\w-]{10,4000}\.[\w-]{10,}|bearer\s+(?=[a-z+/._~-]*[0-9])[\w.~+/-]{16,}|authorization[\"'`*]*\s*[:=]\s*[\"'`*]*basic\s+[\w+/=]{8,})",
+    "a token": START + r"(eyj[\w-]{10,400}\.eyj[\w-]{10,4000}\.[\w-]{10,}|bearer\s+(?=[a-z+/._~-]*[0-9])[\w.~+/-]{16,}|authorization[\"'`*]*\s*[:=]\s*[\"'`*]*(basic|token)\s+[\w.~+/=-]{8,})",
     "a password in an address": START + rf"[a-z][a-z0-9+.-]{{1,15}}://[^\s/:@]{{0,100}}:{VALUE}[^\s/@]{{3,200}}@",
-    "a password in a command": rf"(?<![\w-])(--(password|token|secret|api-key)[ =]+[\"']?{VALUE}\S{{4,}}|(-u|--user)[ =]?[\"']?[^\s:\"']{{1,100}}:(?![0-9]+\b){VALUE}\S{{4,}}"
-                               rf"|(sshpass|mysql|mariadb)\w*\s([^\n]{{0,200}}\s)?-p\s?[\"']?{VALUE}\S{{4,}}|login\s+\S+\s+password\s+{VALUE}\S{{4,}})",
-    "a password": rf"{NAMED}([\"'`*_ \t\\]*(=>|->|[:=|]{{1,2}})[\"'`*_ \t\\]*{VALUE}\S{{4,}}|[\"',\s-]{{1,60}}value[\"']?\s*[:=]\s*[\"']?{VALUE}\S{{4,}}|[^>\n]{{0,40}}>{VALUE}[^\s<]{{4,200}}</)",
+    "a password in a command": rf"(?<![\w-])(--([\w-]{{1,30}}-)?(password|token|secret|api-key)[ =]+[\"']?{VALUE}\S{{4,}}|(-u|--user)[ =]?[\"']?[^\s:\"']{{1,100}}:(?![0-9]+\b){VALUE}\S{{4,}}"
+                               rf"|(sshpass|mysql|mariadb|docker\s+login)\w*\s([^\n]{{0,200}}\s)?-p\s?[\"']?{VALUE}\S{{4,}}|login\s+\S+\s+password\s+{VALUE}\S{{4,}}"
+                               rf"|(with\s+password|identified\s+by)\s+[\"']{VALUE}\S{{4,}}|(?-i:ENV\s+[A-Z0-9_]{{0,40}}(PASS|SECRET|TOKEN|KEY)[A-Z0-9_]{{0,40}})\s+[\"']?{VALUE}\S{{4,}})",
+    "a password": rf"{NAMED}({GAP}{SEPARATOR}{GAP}({NEXT_LINE})?{VALUE}\S{{4,}}|[\"',\s-]{{1,60}}value[\"']?\s*[:=]\s*[\"']?{VALUE}\S{{4,}}|[^>\n]{{0,40}}>{VALUE}[^\s<]{{4,200}}</)"
+                  rf"|(getenv|\.get)\([\"'][\w-]{{0,40}}(pass|secret|token|key)[\w-]{{0,40}}[\"'],\s*[\"']{VALUE}\S{{4,}}",
 }.items()}
 
 

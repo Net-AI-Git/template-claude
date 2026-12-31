@@ -959,7 +959,7 @@ def take_over(source: Path, target: Path, team: str, copied: dict, is_through: b
                 continue
             if old.is_dir():
                 os.listdir(f"{old}/.")  # rglob passes over a folder that cannot be read or entered, without a word
-            if not old.is_file() or old.suffix == ".part" or old.name == "sync.lock" or old == source / "here.txt" or (old == source / "format.json" and not is_through):
+            if not old.is_file() or old.suffix == ".part" or old.name in ("sync.lock", "push.lock") or old == source / "here.txt" or (old == source / "format.json" and not is_through):
                 continue
             if new.is_file():
                 state = new.stat().st_mtime_ns
