@@ -79,7 +79,8 @@ OTHER_CHAT = "<cross-session-message"
 HOST_BLOCKS = re.compile(r"(?:\s*<(browser_instruction|ide_\w+|system-reminder)\b[^>]*>.*?</\1>)*\s*", flags=re.DOTALL)
 ROLE_LINE = re.compile(r"^Team role:[ \t]*(\S.*)", flags=re.IGNORECASE | re.MULTILINE)
 LANGUAGE_RULE = "Write everything in this chat in"
-COMPACTED = b'"subtype":"compact_boundary"'  # both as Claude Code 2.1.358 writes them in a transcript
+CUT = "<persisted-output>"  # stands before the first 2,000 characters of a text from a hook that had more than 10,000
+COMPACTED = b'"subtype":"compact_boundary"'  # this and CUT as Claude Code 2.1.358 writes them in a transcript
 NEW_MEMBER = "TEAM_NEW_MEMBER"  # tells the hooks of a chat that `open` creates whose chat it is, until the member is saved
 START_WAIT = 45  # seconds for a tab to start its chat; a busy computer needs about 25
 ROOM_PAUSE = 30  # seconds between two looks of `room --wait`
@@ -264,17 +265,17 @@ def role_text(root: Path, name: str) -> str:
     if team_name(root):
         texts.append(f"The name of this team is {team_name(root)}.")
     if role == LEAD:
-        texts += [roster(root), f"Command: {TEAM_COMMAND}"]
+        texts += [roster(root, has_chats=False), f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
             texts.append(f"The language of the chats is not set yet. Before you write anything, run `{TEAM_COMMAND} language <language>` with the language "
                          "the user writes in, or the one their own instructions name.")
     return "\n\n".join(filter(None, texts))
 
 
-def roster(root: Path) -> str:
+def roster(root: Path, has_chats: bool = True) -> str:
     found, damaged = read_members(root)
     missing = [role for role in ROLES if role not in [split_name(member["name"])[0] for member in found]]
-    lines = ["## Members", *(f"- {chat_name(root, member['name'])}, chat {member['chat']}, joined {member.get('joined', '?')[:10]}" for member in found)]
+    lines = ["## Members", *(f"- {chat_name(root, member['name'])}" + (f", chat {member['chat']}, joined {member.get('joined', '?')[:10]}" if has_chats else "") for member in found)]
     if missing:
         lines.append(f"Not in the team yet: {', '.join(missing)}. The team:recruit skill opens them.")
     if damaged:
@@ -308,7 +309,7 @@ def lacks(root: Path, name: str, transcript: Path, call: str = "") -> list:
             if row["type"] == "assistant":
                 answers.update({block["id"]: message["id"] for block in message["content"] if block["type"] == "tool_use"})
             elif attachment.get("type") == "hook_additional_context":
-                given.append(("\n".join(attachment["content"]), attachment.get("toolUseID")))
+                given.append(("\n".join(text for text in attachment["content"] if not text.startswith(CUT)), attachment.get("toolUseID")))
             elif row["type"] == "user" and (refused := refused_call(message["content"], NOT_READY.format(chat=chat_name(root, name)))):
                 given.append(("\n".join(filter(None, needed.values())), refused))  # so one refusal is enough, also when the row of its text changes its form
     # Claude Code writes the rows of an answer together at its end. A call that is not there yet belongs to a later answer than every refusal that is.
