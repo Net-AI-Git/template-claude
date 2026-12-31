@@ -11,8 +11,6 @@ AGENT = "team:context-engineer"
 WRITE_5M, WRITE_1H, READ, OUTPUT = 1.25, 2, 0.05, 5  # against new input: https://platform.claude.com/docs/en/about-claude/pricing for Opus 5.6, 2026-12-31
 WEEK = timedelta(days=7)
 GREW = 1000  # tokens. Below that, and with the same version of Claude Code, a round has nothing to look at
-LAST_ROUND = 4  # then the user hears whether the agent is worth it
-ROWS = ('"assistant"', '"user"', '"attachment"', '"compact_boundary"', '"custom-title"')
 LISTINGS = {"skill_listing": ("list of skills", "content"), "agent_listing_delta": ("list of agents", "addedLines"),
             "deferred_tools_delta": ("names of tools not loaded yet", "addedLines"),
             "mcp_instructions_delta": ("instructions of connected servers", "addedBlocks"), "output_style_instructions": ("output style", "style")}
@@ -54,13 +52,12 @@ def sources_of(item: dict, root: Path) -> Counter:
 
 
 def add_request(run: dict, row: dict) -> None:
-    usage, message = row["message"]["usage"], row["message"]["id"]
+    usage, opening = row["message"]["usage"], run["openings"][-1]
     written, hour = usage.get("cache_creation_input_tokens") or 0, (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
-    tokens = {"new": usage.get("input_tokens") or 0, "read": usage.get("cache_read_input_tokens") or 0, "hour": hour, "minutes": written - hour,
-              "output": usage.get("output_tokens") or 0}
-    request = run["requests"].setdefault(message, {**tokens, "time": time_of(row["timestamp"]), "opening": run["openings"][-1]})
-    request.update({kind: max(request[kind], count) for kind, count in tokens.items()})  # one answer is written in several rows
-    run["openings"][-1]["prompt"] = run["openings"][-1]["prompt"] or prompt(request)
+    request = {"new": usage.get("input_tokens") or 0, "read": usage.get("cache_read_input_tokens") or 0, "hour": hour, "minutes": written - hour,
+               "output": usage.get("output_tokens") or 0, "time": time_of(row["timestamp"]), "opening": opening}
+    run["requests"][row["message"]["id"]] = request  # one answer is written in several rows, each with the same numbers
+    opening["prompt"] = opening["prompt"] or prompt(request)
 
 
 def add_sources(opening: dict, found: Counter) -> None:
@@ -73,11 +70,9 @@ def add_sources(opening: dict, found: Counter) -> None:
 
 def read_run(path: Path, root: Path) -> dict:
     """One chat or one run of an agent. A new opening begins after each compaction, because Claude Code then sends all sources again."""
-    run = {"title": "", "version": "", "requests": {}, "openings": [{"sources": Counter(), "prompt": 0}], "task": 0}
+    run = {"version": "", "requests": {}, "openings": [{"sources": Counter(), "prompt": 0}], "task": 0}
     with open(path, encoding="utf-8", errors="replace") as transcript:
         for line in transcript:
-            if not any(kind in line for kind in ROWS):
-                continue
             try:
                 row = json.loads(line)
             except ValueError:  # the last line of a chat that is writing now
@@ -88,8 +83,6 @@ def read_run(path: Path, root: Path) -> dict:
                 add_request(run, row)
             elif row.get("subtype") == "compact_boundary":
                 run["openings"].append({"sources": Counter(), "prompt": 0})
-            elif row["type"] == "custom-title":
-                run["title"] = row.get("customTitle") or ""
             elif row["type"] == "user" and not run["requests"]:
                 content = row["message"]["content"]
                 run["task"] += len(content) if isinstance(content, str) else sum(len(block.get("text", "")) for block in content)  # an image has no characters
@@ -173,15 +166,15 @@ def version_of(everybody: dict) -> str:
 
 def saved_in_a_week(change: dict, everybody: dict, state: dict, now: datetime) -> tuple:
     """Weighed tokens, and the reason when they were not measured. A later change of the same source counts only what it took out itself."""
-    source, installed = change["source"], time_of(change["installed"])
-    before = next((saved for saved in reversed(state["rounds"]) if time_of(saved["time"]) < installed), None)
+    source, installed = change["source"], change["installed"]
+    before = next((saved for saved in reversed(state["rounds"]) if saved["time"] < installed), None)
     if not before:
         return 0, "there is no round before it to compare with"
     if not any(source in sources for sources in before["held"].values()) and not any(source in held(runs)[0] for runs in everybody.values()):
         return 0, "nobody holds this source before a first task"
-    later = min((other["installed"] for other in state["changes"] if other["source"] == source and time_of(other["installed"]) > installed), key=time_of, default=None)
-    then = next((saved for saved in reversed(state["rounds"]) if time_of(saved["time"]) < time_of(later)), None) if later else None
-    since = max(installed, now - WEEK)
+    later = min((other["installed"] for other in state["changes"] if other["source"] == source and other["installed"] > installed), default="")
+    then = next((saved for saved in reversed(state["rounds"]) if saved["time"] < later), None)
+    since = max(time_of(installed), now - WEEK)
     total = 0
     for who, runs in everybody.items():
         for run, request in requests_since(runs, since):
@@ -194,17 +187,14 @@ def balance(everybody: dict, runs_noted: list, state: dict, now: datetime) -> li
     own = [run for run in everybody.get(AGENT, []) if run["requests"]]
     started = max((min(request["time"] for request in run["requests"].values()) for run in own), default=now)
     this_round = sum(weighed(request) for _, request in requests_since([*own, *runs_noted], started))
-    count = sum(1 for note in state["runs"] if time_of(note["time"]) >= started)
     week = sum(weighed(request) for _, request in requests_since([*own, *runs_noted], now - WEEK))
     lines = ["## What the Context Engineer used and saved", f"In tokens weighed as new input: read from the cache {READ}, written {WRITE_5M} or {WRITE_1H}, output {OUTPUT}.",
-             f"- This run so far, with {count} comparison runs and checks of them: {this_round:,.0f}", f"- It used in the last 7 days: {week:,.0f}"]
+             f"- This run so far, with its comparison runs and the checks of them: {this_round:,.0f}", f"- It used in the last 7 days: {week:,.0f}"]
     total = 0
     for change in state["changes"]:
         saved, reason = saved_in_a_week(change, everybody, state, now)
         total += saved
-        result = f"not measured, because {reason}" if reason else f"saves {max(saved, 0):,.0f} in a week" + (f", and costs {-saved:,.0f}" if saved <= -0.5 else "")
+        result = f"not measured, because {reason}" if reason else f"saves {saved:,.0f} in a week"
         lines.append(f"- Installed {change['installed'][:10]}, [{change['record']}] {change['source']}: {result}")
     lines.append(f"- All installed changes together save in a week: {total:,.0f}" if state["changes"] else "- No change is installed yet, so nothing is saved: 0")
-    if len(state["rounds"]) >= LAST_ROUND:
-        lines.append(f"- {len(state['rounds'])} rounds are done: Team Lead shows the user what it uses and what it saves in a week, and the user decides whether it stays.")
     return lines

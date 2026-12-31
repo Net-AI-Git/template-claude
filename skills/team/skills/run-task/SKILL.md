@@ -37,7 +37,7 @@ You start them, in the background, and each piece of work gets a new one that st
 - **Its report** is the check of the commit that it names, and of no later one.
 - **`team:customer`** gets the result and the card, and nothing else but the number of trials. What the card does not say, you ask the user. A finding that rests only on a line marked as assumed does not stop the work. After a real delivery, send Product Manager what the recipient said.
 - **`memory:docs`** gets the records that the task names, or the whole memory.
-- **`team:context-engineer`** runs in the regular round. Start it in between when an agent lacked something or seems to hold too much, with the case and the records that settle what the agents hold. Before its proposal to take out or shorten something goes to the user, `team:qa` checks the results of its comparison runs. The brief does not say what was compared, or which result comes from which copy. After its report run `context used <id of the agent>` of the team component, so that its use is counted.
+- **`team:context-engineer`** runs in the regular round. Start it in between when an agent lacked something or seems to hold too much, with the case and the records that settle what the agents hold. Before its proposal to take out or shorten something goes to the user, `team:qa` checks the results of its comparison runs. The brief does not say what was compared, or which result comes from which copy. After the report of `team:qa` run `context used <id of that team:qa agent>` of the team component. The command counts `team:context-engineer` by itself.
 
 ## Merge and tag
 - Go over the change itself, not only its description. Return remarks to the one who owns them: code to the engineer, structure to the architect, conditions to the Product Manager.
@@ -45,7 +45,7 @@ You start them, in the background, and each piece of work gets a new one that st
 - All members use one GitHub account, and nobody can formally approve their own pull request. Write the approval as a comment. Then send the user the link and ask, before each merge: do they go over it, or may you merge.
 - No merge before Security answered for the last commit of the pull request. After a new commit, send it again.
 - Tag after a merge that `team:qa` passed and whose result really ran. No check, no tag.
-- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done when no condition is left open, and you tell the user in one or two lines what they can see now. Never collect installs. When the change came from `team:context-engineer`, run `context installed <record> <time of the install> "<source>"` of the team component, with the source as that agent named it, so that its saving is measured. When the merge changed the code of a service, send it to GT, which brings the test data up to date.
+- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done when no condition is left open, and you tell the user in one or two lines what they can see now. Never collect installs. When the change came from `team:context-engineer`, run `context installed <record> "<source>"` of the team component right after the install, with the source as that agent named it, so that its saving is measured. When the merge changed the code of a service, send it to GT, which brings the test data up to date.
 - Going back: a pull request that reverts the change, or a new branch from the last tag that worked. History is never deleted.
 
 ## When a finding stops the work

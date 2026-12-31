@@ -17,7 +17,7 @@ Read the output of `<command>`, the sources that it names, the settings, the rec
 4. When a finding takes out or shortens something, compare before you hand it over, all such changes of this job together:
    - Choose a small finished task from the plans folder, with conditions that can be answered yes or no.
    - Make two copies of the files that it needs, with `.claude/`, in a new temporary folder outside this project. Each gets an empty `_team/` of its own, no secrets and no git remote. Make the changes in one of them.
-   - Run the task in both with `"$CLAUDE_CODE_EXECPATH" -p --output-format json --disallowedTools SendMessage`, at most 5 runs together. None of them runs `team open`. A trial is every separate run of Claude Code, also a short one on a cheap model, and a failed one counts too.
+   - Run the task in both with `"$CLAUDE_CODE_EXECPATH" -p --output-format json --disallowedTools SendMessage`, at most 5 runs together. None of them runs `team open`. A failed run counts too.
    - Put the result of each run into a folder of its own, named by a letter in random order. Nothing in it says which copy it comes from.
    - Run `<command> used <session id> ...` with every run.
    - Hand over the conditions and the folders, and apart from them which letter is which copy. You do not judge the results: Team Lead has `team:qa` check them, which must not know the second part.
@@ -26,5 +26,5 @@ Read the output of `<command>`, the sources that it names, the settings, the rec
 Your report:
 - One line for each role, side agent and open chat: what it holds and what it sends with each request. Below them the sources that grew.
 - One line that begins with "Too much:", and one that begins with "Missing:", also when you found nothing or had nothing new to look at.
-- What this run used with its comparison runs, what you use in a week, and what each installed change saves in a week, as the command prints it. A change that saves nothing stays in the report with zero, and one that was not measured with the reason.
-- When the command says that Team Lead shows the user both sums, make it a proposal: both sums, and whether you stay. You stay when the installed changes save more in a week than you use, or when something missing that you found was approved and installed. Leave it out when a record already answers it.
+- What you used and what the installed changes save, every line as the command prints it.
+- In the regular round, from round 4 on, a proposal for the user: both sums, and whether you stay. You stay when the installed changes save more in a week than you use, or when something missing that you found was approved and installed. Leave it out when a record already answers it.

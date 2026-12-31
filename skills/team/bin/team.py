@@ -503,10 +503,10 @@ def command_reviewed(root: Path, words: list) -> int:
 # --- what the agents hold ---
 
 def runs_of_everybody(root: Path, since: datetime) -> dict:
-    """The transcripts of every member, role, side agent and open chat, by name. A role without a chat and an agent that never ran have none."""
-    found = {member["name"]: [transcript_of(member["chat"])] for member in members(root)}
+    """The transcripts of every member that still gets work, role, side agent and other open chat, by name. A role without a chat and an agent that never ran have none."""
+    found = {member["name"]: [transcript_of(member["chat"])] for member in members_with_work(root)}
     found.update({role: [] for role in ROLES if role not in SIDE_AGENTS and role not in found})
-    chats = [path for paths in found.values() for path in paths if path.is_file()]
+    chats = [path for member in members(root) if (path := transcript_of(member["chat"])).is_file()]
     folders = {path.parent for path in chats}
     harness = PLUGIN.parents[1]
     found.update({path.stem: [] for path in sorted((harness / "agents").glob("*.md"))})
@@ -530,17 +530,14 @@ def command_context(root: Path, words: list) -> int:
     state = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"rounds": [], "runs": [], "changes": []}
     action, *words = words or ["show"]
     if action == "used" and words:
-        state["runs"] += [{"run": run, "time": now.isoformat()} for run in words]
-    elif action == "installed" and len(words) == 3:
-        try:
-            state["changes"].append({"record": words[0], "installed": context.time_of(words[1]).isoformat(), "source": words[2]})
-        except ValueError:
-            raise mem.MemError(f"{words[1]} is no time, such as {now:%Y-%m-%dT%H:%MZ}") from None
+        state["runs"] += words
+    elif action == "installed" and len(words) == 2:
+        state["changes"].append({"record": words[0], "installed": now.isoformat(), "source": words[1]})
     elif action not in ("show", "save") or words:
-        raise mem.MemError('usage: team context | team context used <id of a chat or an agent> ... | team context installed <record> <time> "<source>" | team context save')
+        raise mem.MemError('usage: team context | team context used <id of a chat or an agent> ... | team context installed <record> "<source>" | team context save')
     since = context.time_of(state["rounds"][-1]["time"]) if state["rounds"] else now - context.WEEK
     everybody = {who: [context.read_run(path, root) for path in paths if path.is_file()] for who, paths in runs_of_everybody(root, since).items()}
-    runs = {note["run"]: run_of(note["run"]) for note in state["runs"]}
+    runs = {run: run_of(run) for run in state["runs"]}
     if missing := [run for run in words if action == "used" and not runs[run].is_file()]:  # an older one may be deleted by now
         raise mem.MemError(f"no transcript of these runs is there, so nothing was counted: {', '.join(missing)}")
     lines = context.numbers(everybody, state, since) + [""] if action == "show" else []
