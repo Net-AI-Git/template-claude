@@ -45,9 +45,9 @@ NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00, and the user is
          "that the user did not order is one of them. A question of a member is not yours, also when it was just closed on your screen: send that member one "
          "message that its question waits for the morning and that it saves the question now, with where it stopped and its next step. Set its task on hold, "
          "and give it no other work before the answer. The next approved task of its role goes to another member that is free, or to a new one. Once "
-         "the report of `team:qa` names the last commit as passed, and Security itself answered for it by its own message or record, a merge into the shared "
-         "work branch needs no question in these hours, and what is merged is installed. Record each decision that you take without the user with the "
-         "memory:record skill and `--by \"Team Lead\"`: "
+         "the report of a `team:qa` agent that you started yourself names the last commit as passed, and Security itself answered for it by its own message or "
+         "record, a merge into the shared work branch needs no question in these hours, and what is merged is installed. "
+         "Record each decision that you take without the user with the memory:record skill and `--by \"Team Lead\"`: "
          "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, in the "
          "language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
 SENT, AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
