@@ -45,7 +45,7 @@ You start them, in the background, and each piece of work gets a new one that st
 - All members use one GitHub account, and nobody can formally approve their own pull request. Write the approval as a comment. Then send the user the link and ask, before each merge: do they go over it, or may you merge.
 - No merge before Security answered for the last commit of the pull request. After a new commit, send it again.
 - Tag after a merge that `team:qa` passed and whose result really ran. No check, no tag.
-- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done when no condition is left open, and you tell the user in one or two lines what they can see now. Never collect installs. When the change came from `team:context-engineer`, run `context installed <record> "<source>"` of the team component right after the install, with the source as that agent named it, so that its saving is measured. When the merge changed the code of a service, send it to GT, which brings the test data up to date.
+- Directly after each merge, and before the next one: AgentOps installs it, you set the task to done when no condition is left open, and you tell the user in one or two lines what they can see now. Never collect installs. When the change came from `team:context-engineer`, run `context installed <record> '<source>'` of the team component right after the install, with the source as that agent named it, so that its saving is measured. When the merge changed the code of a service, send it to GT, which brings the test data up to date.
 - Going back: a pull request that reverts the change, or a new branch from the last tag that worked. History is never deleted.
 
 ## When a finding stops the work

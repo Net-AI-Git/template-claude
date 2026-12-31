@@ -502,9 +502,10 @@ def command_reviewed(root: Path, words: list) -> int:
 
 # --- what the agents hold ---
 
-def runs_of_everybody(root: Path, since: datetime) -> dict:
-    """The transcripts of every member that still gets work, role, side agent and other open chat, by name. A role without a chat and an agent that never ran have none."""
-    found = {member["name"]: [transcript_of(member["chat"])] for member in members_with_work(root)}
+def runs_of_everybody(root: Path, since: datetime) -> tuple:
+    """The transcripts of every member that still gets work, role, side agent and other open chat, by name, and the files that do not say whose run it is.
+    A role without a chat and an agent that never ran have no transcript."""
+    found, damaged = {member["name"]: [transcript_of(member["chat"])] for member in members_with_work(root)}, []
     found.update({role: [] for role in ROLES if role not in SIDE_AGENTS and role not in found})
     chats = [path for member in members(root) if (path := transcript_of(member["chat"])).is_file()]
     folders = {path.parent for path in chats}
@@ -512,16 +513,21 @@ def runs_of_everybody(root: Path, since: datetime) -> dict:
     found.update({path.stem: [] for path in sorted((harness / "agents").glob("*.md"))})
     found.update({f"{path.parents[1].name}:{path.stem}": [] for path in sorted(harness.glob("skills/*/agents/*.md"))})
     for description in (path for folder in folders for path in folder.glob("*/subagents/**/agent-*.meta.json")):
-        agent = json.loads(description.read_text(encoding="utf-8")).get("agentType")
-        if agent in found:
-            found[agent].append(description.with_name(description.name.replace(".meta.json", ".jsonl")))
+        try:
+            agent = json.loads(description.read_text(encoding="utf-8"))["agentType"]
+            if agent in found:
+                found[agent].append(description.with_name(description.name.replace(".meta.json", ".jsonl")))
+        except (KeyError, TypeError, ValueError):
+            damaged.append(description)
     others = [path for folder in folders for path in folder.glob("*.jsonl") if path not in chats and path.stat().st_mtime >= since.timestamp()]
-    return {**found, **{f"chat {path.stem[:8]}, no member": [path] for path in others}}
+    return {**found, **{f"chat {path.stem[:8]}, no member": [path] for path in others}}, damaged
 
 
-def run_of(name: str) -> Path:
-    chat = transcript_of(name)
-    return chat if chat.is_file() else transcript_of(f"agent-{name}", "*/*/subagents/**")
+def files_of(run: str) -> list:
+    """The transcript of a chat with those of the agents that it started, or the one of an agent. None when it is not there."""
+    chat = transcript_of(run)
+    paths = [chat, *chat.with_suffix("").glob("subagents/**/agent-*.jsonl")] if chat.is_file() else [transcript_of(f"agent-{run}", "*/*/subagents/**")]
+    return [path for path in paths if path.is_file()]
 
 
 def command_context(root: Path, words: list) -> int:
@@ -529,23 +535,28 @@ def command_context(root: Path, words: list) -> int:
     path, now = team_folder(root) / "context.json", mem.now()
     state = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"rounds": [], "runs": [], "changes": []}
     action, *words = words or ["show"]
-    if action == "used" and words:
+    if action == "used" and words and all(re.fullmatch(r"[\w-]+", run) for run in words):
         state["runs"] += words
-    elif action == "installed" and len(words) == 2:
+    elif action == "installed" and len(words) == 2 and re.fullmatch(r"[A-Za-z0-9]{4}", words[0]) and words[1].isprintable() and 0 < len(words[1]) <= 80:
         state["changes"].append({"record": words[0], "installed": now.isoformat(), "source": words[1]})
     elif action not in ("show", "save") or words:
-        raise mem.MemError('usage: team context | team context used <id of a chat or an agent> ... | team context installed <record> "<source>" | team context save')
-    since = context.time_of(state["rounds"][-1]["time"]) if state["rounds"] else now - context.WEEK
-    everybody = {who: [context.read_run(path, root) for path in paths if path.is_file()] for who, paths in runs_of_everybody(root, since).items()}
-    runs = {run: run_of(run) for run in state["runs"]}
-    if missing := [run for run in words if action == "used" and not runs[run].is_file()]:  # an older one may be deleted by now
+        raise mem.MemError("usage: team context | team context used <id of a chat or an agent> ... | team context installed <the 4 letters of a record> '<source, at most 80 letters>' | team context save")
+    if missing := [run for run in words if action == "used" and not files_of(run)]:  # an older one may be deleted by now
         raise mem.MemError(f"no transcript of these runs is there, so nothing was counted: {', '.join(missing)}")
+    since = context.time_of(state["rounds"][-1]["time"]) if state["rounds"] else now - context.WEEK
+    paths, damaged = runs_of_everybody(root, since)
+    everybody = {who: [context.read_run(path, root) for path in own if path.is_file()] for who, own in paths.items()}
+    noted = [context.read_run(path, root) for run in dict.fromkeys(state["runs"]) for path in files_of(run)]
     lines = context.numbers(everybody, state, since) + [""] if action == "show" else []
     if action == "save":
-        state["rounds"].append({"time": now.isoformat(), "version": context.version_of(everybody), "held": {who: context.held(runs)[0] for who, runs in everybody.items() if runs}})
+        held = {who: sources for who, runs in everybody.items() if (sources := context.held(runs)[0])}
+        state["rounds"].append({"time": now.isoformat(), "version": context.version_of(everybody), "held": held})
     if action != "show":
         write_line(root, path.name, json.dumps(state, ensure_ascii=False, indent=1))
-    print("\n".join([*lines, *context.balance(everybody, [context.read_run(path, root) for path in runs.values() if path.is_file()], state, now)]))
+    lines += context.balance(everybody, noted, state, now)
+    if notes := context.notes([*(run for runs in everybody.values() for run in runs), *noted], damaged):
+        lines += ["", "## Not read in full", *notes]
+    print("\n".join(lines))
     return 0
 
 
