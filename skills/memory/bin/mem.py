@@ -40,15 +40,12 @@ class MemError(Exception):
 
 # --- where the memory lives ---
 
-def is_scratch(folder: Path) -> bool:
-    """The folder of a task in tests/tmp. Trials live there, and none is a part of the project around it."""
-    return folder.parent.parts[-2:] == ("tests", "tmp")
-
-
-def upwards(folder: Path) -> list:
-    """A folder and those above it that can hold its project."""
-    folders = [folder, *folder.parents]
-    return next((folders[:index + 1] for index, place in enumerate(folders) if is_scratch(place)), folders)
+def upwards(folder: Path) -> "Iterator[Path]":
+    """A folder and those above it, up to the folder of a task in tests/tmp: a trial there is no part of the project around it."""
+    for place in (folder, *folder.parents):
+        yield place
+        if place.parent.parts[-2:] == ("tests", "tmp"):
+            return
 
 
 def main_repository(folder: Path) -> Path:
@@ -121,12 +118,16 @@ def to_old(place: Path, team: str) -> Path:
     return Path(*place.parts[2:]) if place.parts[:2] == ("teams", team) else place
 
 
+def is_scratch(root: Path) -> bool:
+    return "/tests/tmp/" in root.as_posix()
+
+
 def is_allowed(root: Path) -> bool:
     if has_memory(root):
         return True
     import tempfile  # slow to load, and every hook starts a new process
     config, temp = config_dir().resolve(), Path(tempfile.gettempdir()).resolve()
-    if root in (Path.home().resolve(), Path(root.anchor)) or is_scratch(upwards(root)[-1]):
+    if root in (Path.home().resolve(), Path(root.anchor)) or is_scratch(root):
         return False
     return not any(root == parent or parent in root.parents for parent in (config, temp))
 
@@ -833,9 +834,14 @@ def run_hook(is_push: bool) -> None:
 
 # --- commands ---
 
-def require_memory(root: Path, may_create: bool = False) -> Path:
+def require_project(root: Path) -> None:
     if not is_allowed(root):
-        raise MemError(f"no memory folder is created in {root.as_posix()}")
+        way_out = ". For the project, run the command again from the project root. A trial needs a `_team/` of its own" if is_scratch(root) else ""
+        raise MemError(f"no memory folder is created in {root.as_posix()}{way_out}")
+
+
+def require_memory(root: Path, may_create: bool = False) -> Path:
+    require_project(root)
     if may_create:
         create_folder(root)
     memory = memory_folder(root)
