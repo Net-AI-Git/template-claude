@@ -337,11 +337,13 @@ def end_answer(hook_input: dict) -> None:
 
 def require_rules(hook_input: dict) -> None:
     relative_path = relative_to_project(hook_input.get("tool_input", {}).get("file_path", ""))
-    if not relative_path or relative_path.startswith(SCRATCH_DIR):
+    if not relative_path:
         return
     os.makedirs(session_dir(hook_input["session_id"]), exist_ok=True)
     with open(written_copies_file(hook_input["session_id"]), "a", encoding="utf-8") as handle:
         handle.write(working_copy(relative_path) + "\n")
+    if relative_path.startswith(SCRATCH_DIR):
+        return
     missing = [rule for rule in matching_rules(relative_path, rule_globs()) if not os.path.isfile(os.path.join(rules_dir(hook_input, "loaded"), rule))]
     if not missing:
         return
