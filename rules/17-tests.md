@@ -27,7 +27,7 @@ tests/
 ```
 
 ## Scratch Workspace — `tmp/`
-- All ad-hoc files the model creates or runs during an experiment, for any service, MUST live in the shared root's `tests/tmp/<number of the Issue>/`, one folder for each task. A service root has no `tests/tmp/`.
+- All ad-hoc files the model creates during an experiment, for any service, MUST live in the shared root's `tests/tmp/<number of the Issue>/`, one folder for each task. What comes from outside stays in the scratchpad of the session (`CLAUDE.md`). A service root has no `tests/tmp/`.
 - Run a scratch file against a service from that service root: `PYTHONPATH=. uv run python ../<shared root>/tests/tmp/<number>/<file>.py`.
 - Contents of `tmp/` are throwaway — no `README.md`, no commitment to preserve. The folder of a task is deleted when the task is closed.
 - Do NOT write scratch files anywhere else in the repo. Do NOT promote a `tmp/` file to a real test — recreate it under a proper `<test_name>/` subdirectory instead.
