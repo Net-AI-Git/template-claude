@@ -535,16 +535,18 @@ def command_context(root: Path, words: list) -> int:
     path, now = team_folder(root) / "context.json", mem.now()
     state = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"rounds": [], "runs": [], "changes": []}
     action, *words = words or ["show"]
-    if action == "used" and words and all(re.fullmatch(r"[\w-]+", run) for run in words):
+    if action == "used" and words and all(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run) for run in words):
         state["runs"] += words
-    elif action == "installed" and len(words) == 2 and re.fullmatch(r"[A-Za-z0-9]{4}", words[0]) and words[1].isprintable() and 0 < len(words[1]) <= 80:
-        state["changes"].append({"record": words[0], "installed": now.isoformat(), "source": words[1]})
+    elif action == "installed" and len(words) > 1 and re.fullmatch(r"[A-Za-z0-9]{4}", words[0]) and words[1].isprintable() and 0 < len(words[1]) <= 80:
+        state["changes"].append({"record": words[0], "installed": now.isoformat(), "source": words[1], "who": words[2:]})
     elif action not in ("show", "save") or words:
-        raise mem.MemError("usage: team context | team context used <id of a chat or an agent> ... | team context installed <the 4 letters of a record> '<source, at most 80 letters>' | team context save")
+        raise mem.MemError("usage: team context | team context used <id of a chat or an agent> ... | team context installed <the 4 letters of a record> '<source, at most 80 letters>' ['<for whom>' ...] | team context save")
     if missing := [run for run in words if action == "used" and not files_of(run)]:  # an older one may be deleted by now
         raise mem.MemError(f"no transcript of these runs is there, so nothing was counted: {', '.join(missing)}")
     since = context.time_of(state["rounds"][-1]["time"]) if state["rounds"] else now - context.WEEK
     paths, damaged = runs_of_everybody(root, since)
+    if action == "installed" and (strangers := [who for who in words[2:] if who not in paths]):
+        raise mem.MemError(f"nobody has this name in the output of `team context`: {', '.join(strangers)}")
     everybody = {who: [context.read_run(path, root) for path in own if path.is_file()] for who, own in paths.items()}
     noted = [context.read_run(path, root) for run in dict.fromkeys(state["runs"]) for path in files_of(run)]
     lines = context.numbers(everybody, state, since) + [""] if action == "show" else []

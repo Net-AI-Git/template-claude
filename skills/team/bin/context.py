@@ -179,25 +179,28 @@ def shown(before, since) -> int:
 
 
 def saved_in_a_week(change: dict, everybody: dict, state: dict, now: datetime) -> tuple:
-    """Weighed tokens, and the reason when they were not measured. Only openings that began after the install count. When it is not clear, the lower number holds."""
+    """Weighed tokens, and the reason when they were not measured. `everybody` are those whom the change concerns, and only their openings since the install count.
+    When it is not clear, the lower number holds."""
     source, installed = change["source"], change["installed"]
     before = next((saved["held"] for saved in reversed(state["rounds"]) if saved["time"] < installed), None)
     if not before:
         return 0, "there is no round before it to compare with"
+    before = {who: sources for who, sources in before.items() if who in everybody}
     if not any(source in sources for sources in before.values()) and not any(source in held(runs)[0] for runs in everybody.values()):
         return 0, "nobody holds this source before a first task"
     since = max(time_of(installed), now - WEEK)
-    seen = {who: [(run["per_character"] * weight_of(source, request), request["opening"]["sources"][source]) for run, request in requests_since(runs, since)
+    seen = {who: [(run["per_character"] * weight_of(source, request), request["opening"]) for run, request in requests_since(runs, since)
                   if is_complete(run, request["opening"]) and request["opening"]["time"] >= time_of(installed)] for who, runs in everybody.items()}
     all_before = [sources[source] for sources in before.values() if source in sources]
-    if not all_before and any(size for who in before for _, size in seen.get(who, [])):
+    if not all_before and any(opening["sources"][source] for who in before for _, opening in seen[who]):
         all_before = [0]  # somebody who was there before holds it now, so it is new and not only its holder
-    all_since = [size for requests in seen.values() for _, size in requests if size]
-    is_gone = not all_since and len(all_before) > 1  # one chat without its role text only missed it
+    all_since = [opening["sources"][source] for requests in seen.values() for _, opening in requests if opening["sources"][source]]
+    without = {id(opening) for who, sources in before.items() if source in sources for _, opening in seen[who]}
+    is_gone = not all_since and len(without) > 1  # a single one may only have missed it
     total = 0
     for who, requests in seen.items():
         known = before.get(who, {}).get(source)
-        counted = [(weight, size) for weight, size in requests if size or (is_gone and known)]
+        counted = [(weight, opening["sources"][source]) for weight, opening in requests if opening["sources"][source] or (is_gone and known)]
         if counted and all_before:
             taken = shown([known], [size for _, size in counted]) if known else shown(all_before, all_since)
             total += taken * sum(weight for weight, _ in counted)
@@ -212,18 +215,20 @@ def balance(everybody: dict, runs_noted: list, state: dict, now: datetime) -> li
     week = sum(weighed(request) for _, request in requests_since(counted, now - WEEK))
     lines = ["## What the Context Engineer used and saved", f"In tokens weighed as new input: read from the cache {READ}, written {WRITE_5M} or {WRITE_1H}, output {OUTPUT}.",
              f"- This run so far, with its comparison runs and the checks of them: {this_round:,.0f}", f"- It used in the last 7 days: {week:,.0f}"]
-    total, first = 0, {}
+    total, measured = 0, {}  # whom an earlier change of the same source already counts, with its record
     for change in state["changes"]:
-        saved, reason = saved_in_a_week(change, everybody, state, now)
+        concerned = [(change["source"], who) for who in change["who"] or everybody if who in everybody]
+        left = [key for key in concerned if key not in measured]
+        saved, reason = saved_in_a_week(change, {who: everybody[who] for _, who in left or concerned}, state, now)
         if reason:
             result = f"not measured, because {reason}"
-        elif change["source"] in first:
-            result = f"counted in the line of [{first[change['source']]}], the first change of this source"
+        elif not left:
+            result = f"counted in the line of [{measured[concerned[0]]}], the first change of this source"
         else:
-            first[change["source"]] = change["record"]
+            measured.update(dict.fromkeys(left, change["record"]))
             total += saved
             result = f"saves {saved:,.0f} in a week"
-        lines.append(f"- Installed {change['installed'][:10]}, [{change['record']}] {change['source']}: {result}")
+        lines.append(f"- Installed {change['installed'][:10]}, [{change['record']}] {change['source']}{' for ' if change['who'] else ''}{', '.join(change['who'])}: {result}")
     lines.append(f"- All installed changes together save in a week: {total:,.0f}" if state["changes"] else "- No change is installed yet, so nothing is saved: 0")
     return lines
 
