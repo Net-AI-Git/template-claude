@@ -297,9 +297,9 @@ def roster(root: Path, has_chats: bool = True) -> str:
 
 # --- what really reached a chat ---
 
-def transcript_of(chat: str) -> Path:
+def transcript_of(run: str, place: str = "*") -> Path:
     projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-    return next(projects.glob(f"*/{chat}.jsonl"), projects / f"{chat}.jsonl")
+    return next(projects.glob(f"{place}/{run}.jsonl"), projects / f"{run}.jsonl")
 
 
 def lacks(root: Path, name: str, transcript: Path, call: str = "") -> list:
@@ -497,6 +497,68 @@ def command_reviewed(root: Path, words: list) -> int:
         since = datetime.fromisoformat(started).astimezone(timezone.utc) if started else mem.now()
         write_line(root, "harness-review.txt", f"{since:%Y-%m-%dT%H:%MZ} Claude Code {version}")
     print(f"Last harness review: {read_line(root, 'harness-review.txt') or 'never'}")
+    return 0
+
+
+# --- what the agents hold ---
+
+def runs_of_everybody(root: Path, since: datetime) -> tuple:
+    """The transcripts of every member that still gets work, role, side agent and other open chat, by name, and the files that do not say whose run it is.
+    A role without a chat and an agent that never ran have no transcript."""
+    found, damaged = {member["name"]: [transcript_of(member["chat"])] for member in members_with_work(root)}, []
+    found.update({role: [] for role in ROLES if role not in SIDE_AGENTS and role not in found})
+    chats = [path for member in members(root) if (path := transcript_of(member["chat"])).is_file()]
+    folders = {path.parent for path in chats}
+    harness = PLUGIN.parents[1]
+    found.update({path.stem: [] for path in sorted((harness / "agents").glob("*.md"))})
+    found.update({f"{path.parents[1].name}:{path.stem}": [] for path in sorted(harness.glob("skills/*/agents/*.md"))})
+    for description in (path for folder in folders for path in folder.glob("*/subagents/**/agent-*.meta.json")):
+        try:
+            agent = json.loads(description.read_text(encoding="utf-8"))["agentType"]
+            if agent in found:
+                found[agent].append(description.with_name(description.name.replace(".meta.json", ".jsonl")))
+        except (KeyError, TypeError, ValueError):
+            damaged.append(description)
+    others = [path for folder in folders for path in folder.glob("*.jsonl") if path not in chats and path.stat().st_mtime >= since.timestamp()]
+    return {**found, **{f"chat {path.stem[:8]}, no member": [path] for path in others}}, damaged
+
+
+def files_of(run: str) -> list:
+    """The transcript of a chat with those of the agents that it started, or the one of an agent. None when it is not there."""
+    chat = transcript_of(run)
+    paths = [chat, *chat.with_suffix("").glob("subagents/**/agent-*.jsonl")] if chat.is_file() else [transcript_of(f"agent-{run}", "*/*/subagents/**")]
+    return [path for path in paths if path.is_file()]
+
+
+def command_context(root: Path, words: list) -> int:
+    import context  # only here, because every hook of every chat runs this file
+    path, now = team_folder(root) / "context.json", mem.now()
+    state = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"rounds": [], "runs": [], "changes": []}
+    action, *words = words or ["show"]
+    if action == "used" and words and all(re.fullmatch(r"[A-Za-z0-9_-]{1,64}", run) for run in words):
+        state["runs"] += words
+    elif action == "installed" and len(words) > 1 and re.fullmatch(r"[A-Za-z0-9]{4}", words[0]) and words[1].isprintable() and 0 < len(words[1]) <= 80:
+        state["changes"].append({"record": words[0], "installed": now.isoformat(), "source": words[1], "who": words[2:]})
+    elif action not in ("show", "save") or words:
+        raise mem.MemError("usage: team context | team context used <id of a chat or an agent> ... | team context installed <the 4 letters of a record> '<source, at most 80 letters>' ['<for whom>' ...] | team context save")
+    if missing := [run for run in words if action == "used" and not files_of(run)]:  # an older one may be deleted by now
+        raise mem.MemError(f"no transcript of these runs is there, so nothing was counted: {', '.join(missing)}")
+    since = context.time_of(state["rounds"][-1]["time"]) if state["rounds"] else now - context.WEEK
+    paths, damaged = runs_of_everybody(root, since)
+    if action == "installed" and (strangers := [who for who in words[2:] if who not in paths]):
+        raise mem.MemError(f"nobody has this name in the output of `team context`: {', '.join(strangers)}")
+    everybody = {who: [context.read_run(path, root) for path in own if path.is_file()] for who, own in paths.items()}
+    noted = [context.read_run(path, root) for run in dict.fromkeys(state["runs"]) for path in files_of(run)]
+    lines = context.numbers(everybody, state, since) + [""] if action == "show" else []
+    if action == "save":
+        held = {who: sources for who, runs in everybody.items() if (sources := context.held(runs)[0])}
+        state["rounds"].append({"time": now.isoformat(), "version": context.version_of(everybody), "held": held})
+    if action != "show":
+        write_line(root, path.name, json.dumps(state, ensure_ascii=False, indent=1))
+    lines += context.balance(everybody, noted, state, now)
+    if notes := context.notes([*(run for runs in everybody.values() for run in runs), *noted], damaged):
+        lines += ["", "## Not read in full", *notes]
+    print("\n".join(lines))
     return 0
 
 
@@ -712,7 +774,7 @@ def main() -> int:
     if sys.argv[1:2] == ["level"] and len(sys.argv) == 3:  # asked by hooks/level.js at the start of a turn
         print(level_of(mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())), sys.argv[2]))
         return 0
-    command = {"roster": command_roster, "open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
+    command = {"roster": command_roster, "open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "context": command_context, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
     if command:
         try:
             root = mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()))
@@ -721,7 +783,7 @@ def main() -> int:
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team language <language> | team reviewed [version] | team due <chat> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
+    print('usage: team roster | team language <language> | team reviewed [version] | team context [used|installed|save] | team due <chat> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
     return 1
 
 
