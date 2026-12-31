@@ -40,6 +40,14 @@ class MemError(Exception):
 
 # --- where the memory lives ---
 
+def upwards(folder: Path) -> "Iterator[Path]":
+    """A folder and those above it, up to the folder of a task in tests/tmp: a trial there is no part of the project around it."""
+    for place in (folder, *folder.parents):
+        yield place
+        if place.parent.parts[-2:] == ("tests", "tmp"):
+            return
+
+
 def main_repository(folder: Path) -> Path:
     marker = folder / ".git"
     if marker.is_file():
@@ -52,7 +60,7 @@ def main_repository(folder: Path) -> Path:
 
 def outermost_repository(start: Path) -> "Path | None":
     found = None
-    for folder in [start, *start.parents]:
+    for folder in upwards(start):
         if folder == Path.home() or folder == Path(folder.anchor):
             break
         if (folder / ".git").exists():
@@ -70,7 +78,7 @@ def find_root(start: Path) -> Path:
         return start
     if start.name == ".claude":  # the harness of a project, never a project
         start = start.parent
-    return next((folder for folder in [start, *start.parents] if has_memory(folder)), start)
+    return next((folder for folder in upwards(start) if has_memory(folder)), start)
 
 
 def memory_folder(root: Path) -> Path:
@@ -110,12 +118,16 @@ def to_old(place: Path, team: str) -> Path:
     return Path(*place.parts[2:]) if place.parts[:2] == ("teams", team) else place
 
 
+def is_scratch(root: Path) -> bool:
+    return "/tests/tmp/" in root.as_posix()
+
+
 def is_allowed(root: Path) -> bool:
     if has_memory(root):
         return True
     import tempfile  # slow to load, and every hook starts a new process
     config, temp = config_dir().resolve(), Path(tempfile.gettempdir()).resolve()
-    if root in (Path.home().resolve(), Path(root.anchor)):
+    if root in (Path.home().resolve(), Path(root.anchor)) or is_scratch(root):
         return False
     return not any(root == parent or parent in root.parents for parent in (config, temp))
 
@@ -822,9 +834,14 @@ def run_hook(is_push: bool) -> None:
 
 # --- commands ---
 
-def require_memory(root: Path, may_create: bool = False) -> Path:
+def require_project(root: Path) -> None:
     if not is_allowed(root):
-        raise MemError(f"no memory folder is created in {root.as_posix()}")
+        way_out = ". For the project, run the command again from the project root. A trial needs a `_team/` of its own" if is_scratch(root) else ""
+        raise MemError(f"no memory folder is created in {root.as_posix()}{way_out}")
+
+
+def require_memory(root: Path, may_create: bool = False) -> Path:
+    require_project(root)
     if may_create:
         create_folder(root)
     memory = memory_folder(root)

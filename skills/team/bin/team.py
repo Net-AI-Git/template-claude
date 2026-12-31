@@ -456,6 +456,11 @@ def command_open(root: Path, asked: list) -> int:
     return 1 if failed or waiting or left else 0
 
 
+def command_roster(root: Path, words: list) -> int:
+    print(roster(root))
+    return 0
+
+
 def command_language(root: Path, words: list) -> int:
     language = mem.one_line(" ".join(words), 40)
     if not language:
@@ -691,18 +696,14 @@ def main() -> int:
     if sys.argv[1:] in (["hook"], ["sync"]):
         run_hook(is_sync=sys.argv[1] == "sync")
         return 0
-    if sys.argv[1:] == ["roster"]:
-        print(roster(mem.find_root(Path.cwd())))
-        return 0
     if sys.argv[1:2] == ["level"] and len(sys.argv) == 3:  # asked by hooks/level.js at the start of a turn
         print(level_of(mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())), sys.argv[2]))
         return 0
-    command = {"open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
+    command = {"roster": command_roster, "open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
     if command:
         try:
             root = mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()))
-            if not mem.is_allowed(root):
-                raise mem.MemError(f"{root.as_posix()} is no project folder, so nothing was done")
+            mem.require_project(root)
             return command(root, sys.argv[2:])
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
