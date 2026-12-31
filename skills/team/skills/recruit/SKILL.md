@@ -13,7 +13,7 @@ Every member is a permanent chat of its own, in its own tab. One command creates
 Compare the members with ListAgents. `<command> roster` lists them as they are now. `<command>` is the one after `Command:` at the start of the chat.
 - Compare the whole name, with the project. The same role with another project behind it is a member of another team, and does not count.
 - On the list, and not in ListAgents or there only as `Remote Control`: asleep. It keeps its role and its history. Only an `interactive` row is a chat that is up on this computer.
-- Not on the list: not created yet.
+- Not on the list: not created yet. QA, Memory and Docs, and Customer are agents that you start, and no chats. When a chat of theirs is still open, the user can close it.
 - Another member of a role that exists: open one when an approved task waits and every member of that role is busy or gets no work any more, at any hour and without asking the user. The name gets the next number, such as `AI Engineer 2`.
 
 ### Step 2: open
@@ -21,7 +21,7 @@ Tell the user to stay in this window until you are done, and run it at once, wit
 
 ```bash
 <command> open                             # creates every role that is not in the team yet
-<command> open "QA" "AI Engineer 2"        # creates these, or wakes the ones that exist
+<command> open "Security" "AI Engineer 2"  # creates these, or wakes the ones that exist
 ```
 
 It prints a line for each member that is up, and stops at the first tab that gives no sign. Find out why with ListAgents and the gotchas below, then run `open` with the names it says are still to open. Leave out a name that ListAgents already shows.

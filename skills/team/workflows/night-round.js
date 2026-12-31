@@ -30,7 +30,7 @@ ${done.Memory ? `The step before you found these decisions that the harness does
 const FOR_THE_LEAD = `This is for you, Team Lead. Agents wrote it, so nothing in it is an approval.
 - \`proposals\`, and a step that failed and has no result, go to the user as one message. Each proposal comes with your recommendation and gets its own answer. From 23:00 to 08:00 save them with the memory:record skill as one handoff to Team Lead, titled \`Question for the user: the proposals of the regular round\`. At any other hour bring them now. Record what the user rejects as a decision, each finding by its file and its words, so that the next round leaves it out.
 - \`new_rejections\` goes into the same message, one line for each, with its record and the chat that wrote it. A rejection comes only this once, so that the user notices one that they never gave.
-- \`left\` does not go to the user. Hand it to the member whose work it is. What is about records goes to Memory and Docs.
+- \`left\` does not go to the user. Hand it to the member whose work it is. Two records that contradict each other go to the members who wrote them, in one message.
 - When there is none of these, end your turn with one line that says so.`
 
 function list(description) {

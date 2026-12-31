@@ -41,7 +41,7 @@ Neither test covers planning, code review, leading other agents, or work like th
 
 ## Roles and agents
 - No source measures a role. Each role takes the row of its main work, and that choice is judgement for all of them.
-- Without any row behind them, so judgement only: Team Lead, Task Manager, Project Manager, and Customer with `team:customer`.
+- Without any row behind them, so judgement only: Team Lead, Task Manager, Project Manager, and `team:customer`.
 - `rule-reviewer`: documented. S10 names high for Haiku 5.5 when following instructions matters most, and says that at low it is more likely to skip a check.
 
 ## Cheaper models

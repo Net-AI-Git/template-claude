@@ -32,9 +32,6 @@ The level of a chat that has no brief. A member that gets work from the user dir
 | GT | high | Checks are measured against its data |
 | Simplifier | high | Checks a result |
 | Security | xhigh | Checks security |
-| QA | high | Checks a result |
-| Customer | high | Checks a result |
-| Memory and Docs | high | Looks for contradictions |
 | Optimizer | high | Deletes what cannot be brought back |
 
 ## Agents

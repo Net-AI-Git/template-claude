@@ -44,9 +44,10 @@ NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00, and the user is
          "question saves it. You save only your own, with the memory:record skill, and with the options and your recommendation: a merge into the main branch "
          "that the user did not order is one of them. A question of a member is not yours, also when it was just closed on your screen: send that member one "
          "message that its question waits for the morning and that it saves the question now, with where it stopped and its next step. Set its task on hold, "
-         "and give it no other work before the answer. The next approved task of its role goes to another member that is free, or to a new one. Once QA and "
-         "Security themselves answered for the last commit, by their own message or record, a merge into the shared work branch needs no question in these "
-         "hours, and what is merged is installed. Record each decision that you take without the user with the memory:record skill and `--by \"Team Lead\"`: "
+         "and give it no other work before the answer. The next approved task of its role goes to another member that is free, or to a new one. Once "
+         "the report of a `team:qa` agent that you started yourself names the last commit as passed, and Security itself answered for it by its own message or "
+         "record, a merge into the shared work branch needs no question in these hours, and what is merged is installed. "
+         "Record each decision that you take without the user with the memory:record skill and `--by \"Team Lead\"`: "
          "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, in the "
          "language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
 SENT, AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
@@ -61,6 +62,8 @@ ROUND = (f"The regular round of the team is due. The user wants it every Sunday 
          f"comes to this chat by itself and says what to do with it. When it does not start, do not try again: save what happened as a handoff titled `{SAVED_QUESTION} ...` "
          "at night, and tell the user by day.")
 ROLES = [LEAD, "AI Researcher", "Software Architect", "AI Engineer", "Harness Engineer", "AgentOps", "GT", "Product Manager", "Project Manager", "Simplifier", "QA", "Security", "Customer", "Memory and Docs", TASK_MANAGER]
+# Agents that Team Lead starts, and no chats. Their names stay roles, because a team from before still has the chats.
+SIDE_AGENTS = {"QA": "team:qa", "Memory and Docs": "memory:docs", "Customer": "team:customer"}
 QUESTION_REFUSED = ("Only Team Lead and Task Manager ask the user. Send the question to the chat named {lead_chat} with SendMessage, go on with what does not depend on "
                     "the answer, and end your turn with one status line that holds no question.")
 EDIT_REFUSED = "{role} manages and does not carry out the work, so this change goes to a worker. {role} writes files only under {places}."
@@ -79,7 +82,9 @@ OTHER_CHAT = "<cross-session-message"
 HOST_BLOCKS = re.compile(r"(?:\s*<(browser_instruction|ide_\w+|system-reminder)\b[^>]*>.*?</\1>)*\s*", flags=re.DOTALL)
 ROLE_LINE = re.compile(r"^Team role:[ \t]*(\S.*)", flags=re.IGNORECASE | re.MULTILINE)
 LANGUAGE_RULE = "Write everything in this chat in"
-CUT = "<persisted-output>"  # stands before the first 2,000 characters of a text from a hook that had more than 10,000
+HOOK_CHARS = 10_000  # of a longer text from a hook, Claude Code gives the chat only the first 2,000
+CUT = "<persisted-output>"  # stands before these 2,000
+MANY_MEMBERS = "## Members\nThe list is too long for this text. `{command} roster` prints it."
 COMPACTED = b'"subtype":"compact_boundary"'  # this and CUT as Claude Code 2.1.358 writes them in a transcript
 NEW_MEMBER = "TEAM_NEW_MEMBER"  # tells the hooks of a chat that `open` creates whose chat it is, until the member is saved
 START_WAIT = 45  # seconds for a tab to start its chat; a busy computer needs about 25
@@ -109,6 +114,10 @@ def read_members(root: Path) -> tuple:
 
 def members(root: Path) -> list:
     return read_members(root)[0]
+
+
+def members_with_work(root: Path) -> list:
+    return [member for member in members(root) if split_name(member["name"])[0] not in SIDE_AGENTS]
 
 
 def member_file(root: Path, name: str) -> Path:
@@ -259,22 +268,25 @@ def role_line(name: str) -> str:
 
 def role_text(root: Path, name: str) -> str:
     role = split_name(name)[0]
-    parts = ["common", *{LEAD: ["lead"], TASK_MANAGER: []}.get(role, ["member"]), mem.slug(role)]
+    parts = ["common", *{LEAD: ["lead"], TASK_MANAGER: []}.get(role, ["member"]), "side-agent" if role in SIDE_AGENTS else mem.slug(role)]
     texts = [f"{role_line(name)}, in this project's team ({VERSION})", language_text(root)]
-    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)).replace("{levels}", (PLUGIN / "levels.md").as_posix()) for part in parts]
+    texts += [(PLUGIN / "roles" / f"{part}.md").read_text(encoding="utf-8").strip().replace("{lead_chat}", chat_name(root, LEAD)).replace("{chat}", chat_name(root, name)).replace("{levels}", (PLUGIN / "levels.md").as_posix())
+              .replace("{role}", role).replace("{agent}", SIDE_AGENTS.get(role, "")) for part in parts]
     if team_name(root):
         texts.append(f"The name of this team is {team_name(root)}.")
+    names = roster(root, has_chats=False) if role == LEAD else ""
     if role == LEAD:
-        texts += [roster(root, has_chats=False), f"Command: {TEAM_COMMAND}"]
+        texts += [names, f"Command: {TEAM_COMMAND}"]
         if not chat_language(root):
             texts.append(f"The language of the chats is not set yet. Before you write anything, run `{TEAM_COMMAND} language <language>` with the language "
                          "the user writes in, or the one their own instructions name.")
-    return "\n\n".join(filter(None, texts))
+    text = "\n\n".join(filter(None, texts))
+    return text.replace(names, MANY_MEMBERS.format(command=TEAM_COMMAND)) if names and len(text) > HOOK_CHARS else text
 
 
 def roster(root: Path, has_chats: bool = True) -> str:
-    found, damaged = read_members(root)
-    missing = [role for role in ROLES if role not in [split_name(member["name"])[0] for member in found]]
+    found, damaged = members_with_work(root), read_members(root)[1]
+    missing = [role for role in ROLES if role not in [*SIDE_AGENTS, *(split_name(member["name"])[0] for member in found)]]
     lines = ["## Members", *(f"- {chat_name(root, member['name'])}" + (f", chat {member['chat']}, joined {member.get('joined', '?')[:10]}" if has_chats else "") for member in found)]
     if missing:
         lines.append(f"Not in the team yet: {', '.join(missing)}. The team:recruit skill opens them.")
@@ -325,7 +337,7 @@ def refused_call(content: list, sentence: str) -> str:
 
 def members_without_role(root: Path) -> str:
     """For the lead, before it gives a member work."""
-    found = {chat_name(root, member["name"]): lacks(root, member["name"], transcript_of(member["chat"])) for member in members(root) if split_name(member["name"])[0] != LEAD}
+    found = {chat_name(root, member["name"]): lacks(root, member["name"], transcript_of(member["chat"])) for member in members_with_work(root) if split_name(member["name"])[0] != LEAD}
     lines = [f"- {chat}: no {' and no '.join(what)}" for chat, what in found.items() if what]
     return "\n".join(["These members lost what the start of a chat gives them. They get it with their next message, before they do any work. Tell the user which ones:",
                       *lines]) if lines else ""
@@ -413,7 +425,7 @@ def command_room(root: Path, words: list) -> int:
 def command_open(root: Path, asked: list) -> int:
     known = [member["name"] for member in members(root)]
     asked = [name.strip().removesuffix(chat_name(root, "")) for name in asked]
-    names = [split_name(name)[1] if split_name(name)[0] else "" for name in asked] or [role for role in ROLES[1:] if role not in known]
+    names = [split_name(name)[1] if split_name(name)[0] else "" for name in asked] or [role for role in ROLES[1:] if role not in [*known, *SIDE_AGENTS]]
     names = list(dict.fromkeys(names))
     if "" in names or LEAD in names:
         raise mem.MemError(f"nothing was opened. A name is one of {', '.join(ROLES[1:])}, with a number for another member of the same role")
