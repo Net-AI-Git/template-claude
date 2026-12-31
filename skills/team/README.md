@@ -13,7 +13,7 @@ From then on, talk to Team Lead. You can enter any other chat and talk to it too
 
 After an update from a version before 0.3.7, Team Lead sends each open member one message, by its old name. With that message the chat takes its new name. Chats and history stay.
 
-Every chat is named by its role and the folder of the project, such as `QA (my-project)`, so that two projects on one computer can each have a team. A member that you rename gets this name back with its next message. Any chat on this computer can send Team Lead a message by its name, `Team Lead (my-project)`, such as a new task.
+Every chat is named by its role and the folder of the project, such as `Security (my-project)`, so that two projects on one computer can each have a team. A member that you rename gets this name back with its next message. Any chat on this computer can send Team Lead a message by its name, `Team Lead (my-project)`, such as a new task.
 
 Do not copy `_team/` or the plans folder. They belong to the project they were made in.
 
@@ -23,7 +23,9 @@ While you work with Team Lead, its chat brings the tasks and the GitHub Issues o
 Teams on several computers can share the Issues of one repository. Give each team a name once, on its own computer: `bash .claude/skills/team/bin/team name linux`. Team Lead then puts the label `team: linux` on a task before the work on it starts, and leaves a task with the label of another team alone. When two teams take a task in the same seconds, the first label stays.
 
 ## The roles
-Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, GT, Product Manager, Project Manager, Simplifier, QA, Security, Customer, Memory and Docs, Task Manager. Another member of a role gets a number, such as `AI Engineer 2`.
+Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, GT, Product Manager, Project Manager, Simplifier, Security, Task Manager. Another member of a role gets a number, such as `AI Engineer 2`.
+
+Three jobs have no chat. Team Lead starts an agent for each piece of work: `team:qa` checks a result, `team:customer` looks at it as the person who receives it, and `memory:docs` tidies the memory. A team from before version 0.3.23 still has chats for them. They get no work any more, and you can close them.
 
 Task Manager is the chat where you enter tasks, update them, set their order and ask where they stand. It starts no work: approve a task in the chat of Team Lead.
 
@@ -56,7 +58,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
 | `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the start of the last round with a harness review, and the version it reviewed. `round.txt`: when the last regular round started. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `QA (my-project) 2` |
+| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the start of the last round with a harness review, and the version it reviewed. `round.txt`: when the last regular round started. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `Security (my-project) 2` |
 
 `bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, and `team language <language>` changes the language of the chats.
 

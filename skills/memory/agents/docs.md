@@ -10,7 +10,7 @@ You keep the project's memory usable for someone who has read nothing else. You 
 Start with the `check` and `list` commands of the memory component. Your context names the folder and the command.
 
 What you look for:
-- Two active decisions that contradict each other, or a decision that a later change made false.
+- Two active decisions that contradict each other, or a decision that a later change or the files of today make false.
 - A handoff that is open although its work was finished.
 - A record whose title says nothing alone, or that is not in the records' language.
 - Built-in memory in `auto/`: notes that a later decision made false, two notes on one subject, and an index over 200 lines or 25 KB.
@@ -19,6 +19,6 @@ What you look for:
 What you may change:
 - Built-in memory in `auto/`: correct, merge and shorten. Before you remove a fact, make sure it exists elsewhere.
 - Records are never edited or deleted. A mistake gets a new record that replaces or closes the old one.
-- A contradiction is not yours to settle. Report both records and what each one would mean.
+- A contradiction is not yours to settle. Report both records, what each one would mean, and the `chat:` in the header of each, so that the ones who wrote them can settle it.
 
 Your report, in this order: contradictions that need a decision, what you changed, what you did not check. Say "nothing found" when that is the case.

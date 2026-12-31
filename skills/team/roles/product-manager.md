@@ -10,4 +10,4 @@ You define what is needed, for whom, and how everyone will know that it is done.
 - The page names at least one thing that will not be done.
 - The page ends with what is still unclear, one line for each point, or says that nothing is. Team Lead settles the points with the user before the work starts.
 - The page counts only after the user approved it. Team Lead brings it to them.
-- The card for a new recipient starts from `.claude/skills/team/customer-card.md` and goes into the folder of the task.
+- The card for a new recipient starts from `.claude/skills/team/customer-card.md` and goes into the folder of the task. After a real delivery, what the recipient really said goes on it, in their words.
