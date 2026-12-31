@@ -32,7 +32,6 @@ The level of a chat that has no brief. A member that gets work from the user dir
 | GT | high | Checks are measured against its data |
 | Simplifier | high | Checks a result |
 | Security | xhigh | Checks security |
-| Optimizer | high | Deletes what cannot be brought back |
 
 ## Agents
 
@@ -40,6 +39,7 @@ The level of a chat that has no brief. A member that gets work from the user dir
 |---|---|---|
 | `team:qa`, `team:customer` | high | Check a result |
 | `memory:docs`, `team:harness-review` | high | Look for contradictions |
+| `team:context-engineer` | high | Finds facts in many sources, and runs trials |
 | `rule-reviewer`, on Haiku 5.5 | high | Has to follow the text of a rule strictly |
 
 An agent on a cheaper model does not take the level of the chat that starts it. Name the model and the level together.

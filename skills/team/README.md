@@ -25,7 +25,7 @@ Teams on several computers can share the Issues of one repository. Give each tea
 ## The roles
 Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, GT, Product Manager, Project Manager, Simplifier, Security, Task Manager. Another member of a role gets a number, such as `AI Engineer 2`.
 
-Three jobs have no chat. Team Lead starts an agent for each piece of work: `team:qa` checks a result, `team:customer` looks at it as the person who receives it, and `memory:docs` tidies the memory. A team from before version 0.3.23 still has chats for them. They get no work any more, and you can close them.
+Some jobs have no chat. Team Lead starts an agent for each piece of work: `team:qa` checks a result, `team:customer` looks at it as the person who receives it, and `memory:docs` tidies the memory. A team from before version 0.3.23 still has chats for these three. They get no work any more, and you can close them. `team:context-engineer` measures what each chat and agent holds in its context, in the regular round and when Team Lead calls it, and proposes what to take out or add.
 
 Task Manager is the chat where you enter tasks, update them, set their order and ask where they stand. It starts no work: approve a task in the chat of Team Lead.
 
@@ -33,7 +33,7 @@ Between 23:00 and 08:00, by the clock of the computer, no question comes to you 
 
 Harness Engineer keeps up with Claude Code: it reads the official documentation, proposes improvements to the harness, and builds the approved ones.
 
-**The regular round** tidies the memory and then reviews the harness, on the night of Sunday and of Wednesday from 23:00. When the computer was off, it starts at the next opening of the tab of Team Lead. It is a saved workflow, and each step is a new agent. Team Lead brings you all proposals together, those of the night in the morning. It begins only after you had the first round: ask Team Lead for it by day, and approve the workflow in the window that opens. In auto mode Claude Code asks only this once, and your yes also covers other workflows, in every project. In another mode choose the answer that does not ask again for this workflow.
+**The regular round** tidies the memory, reviews the harness, and then measures what the agents hold, on the night of Sunday and of Wednesday from 23:00. When the computer was off, it starts at the next opening of the tab of Team Lead. It is a saved workflow, and each step is a new agent. Team Lead brings you all proposals together, those of the night in the morning. It begins only after you had the first round: ask Team Lead for it by day, and approve the workflow in the window that opens. In auto mode Claude Code asks only this once, and your yes also covers other workflows, in every project. In another mode choose the answer that does not ask again for this workflow.
 
 ## What is enforced, and what is only asked
 | Enforced by a hook | Written in the role |
@@ -52,15 +52,15 @@ The component never changes permissions. Without a rule in the project's setting
 | Place | Content |
 |---|---|
 | `roles/` | One text for each role, and one for everybody |
-| `agents/` | `team:qa` and `team:customer`, which start every check from nothing, and `team:harness-review`, a step of the regular round |
+| `agents/` | `team:qa` and `team:customer`, which start every check from nothing, and `team:harness-review` and `team:context-engineer`, steps of the regular round |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, `clock.js` looks once a minute at what is due, `level.js` is the part about the level of thinking, and `claude plugin test <this folder>` checks all three |
 | `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
 | `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the start of the last round with a harness review, and the version it reviewed. `round.txt`: when the last regular round started. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `Security (my-project) 2` |
+| `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the start of the last round with a harness review, and the version it reviewed. `round.txt`: when the last regular round started. `context.json`: what everybody held in each round, the comparison runs, and the changes that were installed. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `Security (my-project) 2` |
 
-`bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, and `team language <language>` changes the language of the chats.
+`bash .claude/skills/team/bin/team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, `team context` shows what every chat and agent holds and sends, and `team language <language>` changes the language of the chats.
 
 ## Remove it
 Delete this folder, and `_team/teams/<team>/team/`. Memory goes on without it. The chats stay, as ordinary chats.

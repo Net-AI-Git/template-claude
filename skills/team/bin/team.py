@@ -297,9 +297,9 @@ def roster(root: Path, has_chats: bool = True) -> str:
 
 # --- what really reached a chat ---
 
-def transcript_of(chat: str) -> Path:
+def transcript_of(run: str, place: str = "*") -> Path:
     projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-    return next(projects.glob(f"*/{chat}.jsonl"), projects / f"{chat}.jsonl")
+    return next(projects.glob(f"{place}/{run}.jsonl"), projects / f"{run}.jsonl")
 
 
 def lacks(root: Path, name: str, transcript: Path, call: str = "") -> list:
@@ -497,6 +497,58 @@ def command_reviewed(root: Path, words: list) -> int:
         since = datetime.fromisoformat(started).astimezone(timezone.utc) if started else mem.now()
         write_line(root, "harness-review.txt", f"{since:%Y-%m-%dT%H:%MZ} Claude Code {version}")
     print(f"Last harness review: {read_line(root, 'harness-review.txt') or 'never'}")
+    return 0
+
+
+# --- what the agents hold ---
+
+def runs_of_everybody(root: Path, since: datetime) -> dict:
+    """The transcripts of every member, role, side agent and open chat, by name. A role without a chat and an agent that never ran have none."""
+    found = {member["name"]: [transcript_of(member["chat"])] for member in members(root)}
+    found.update({role: [] for role in ROLES if role not in SIDE_AGENTS and role not in found})
+    chats = [path for paths in found.values() for path in paths if path.is_file()]
+    folders = {path.parent for path in chats}
+    harness = PLUGIN.parents[1]
+    found.update({path.stem: [] for path in sorted((harness / "agents").glob("*.md"))})
+    found.update({f"{path.parents[1].name}:{path.stem}": [] for path in sorted(harness.glob("skills/*/agents/*.md"))})
+    for description in (path for folder in folders for path in folder.glob("*/subagents/**/agent-*.meta.json")):
+        agent = json.loads(description.read_text(encoding="utf-8")).get("agentType")
+        if agent in found:
+            found[agent].append(description.with_name(description.name.replace(".meta.json", ".jsonl")))
+    others = [path for folder in folders for path in folder.glob("*.jsonl") if path not in chats and path.stat().st_mtime >= since.timestamp()]
+    return {**found, **{f"chat {path.stem[:8]}, no member": [path] for path in others}}
+
+
+def run_of(name: str) -> Path:
+    chat = transcript_of(name)
+    return chat if chat.is_file() else transcript_of(f"agent-{name}", "*/*/subagents/**")
+
+
+def command_context(root: Path, words: list) -> int:
+    import context  # only here, because every hook of every chat runs this file
+    path, now = team_folder(root) / "context.json", mem.now()
+    state = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"rounds": [], "runs": [], "changes": []}
+    action, *words = words or ["show"]
+    if action == "used" and words:
+        state["runs"] += [{"run": run, "time": now.isoformat()} for run in words]
+    elif action == "installed" and len(words) == 3:
+        try:
+            state["changes"].append({"record": words[0], "installed": context.time_of(words[1]).isoformat(), "source": words[2]})
+        except ValueError:
+            raise mem.MemError(f"{words[1]} is no time, such as {now:%Y-%m-%dT%H:%MZ}") from None
+    elif action not in ("show", "save") or words:
+        raise mem.MemError('usage: team context | team context used <id of a chat or an agent> ... | team context installed <record> <time> "<source>" | team context save')
+    since = context.time_of(state["rounds"][-1]["time"]) if state["rounds"] else now - context.WEEK
+    everybody = {who: [context.read_run(path, root) for path in paths if path.is_file()] for who, paths in runs_of_everybody(root, since).items()}
+    runs = {note["run"]: run_of(note["run"]) for note in state["runs"]}
+    if missing := [run for run in words if action == "used" and not runs[run].is_file()]:  # an older one may be deleted by now
+        raise mem.MemError(f"no transcript of these runs is there, so nothing was counted: {', '.join(missing)}")
+    lines = context.numbers(everybody, state, since) + [""] if action == "show" else []
+    if action == "save":
+        state["rounds"].append({"time": now.isoformat(), "version": context.version_of(everybody), "held": {who: context.held(runs)[0] for who, runs in everybody.items() if runs}})
+    if action != "show":
+        write_line(root, path.name, json.dumps(state, ensure_ascii=False, indent=1))
+    print("\n".join([*lines, *context.balance(everybody, [context.read_run(path, root) for path in runs.values() if path.is_file()], state, now)]))
     return 0
 
 
@@ -712,7 +764,7 @@ def main() -> int:
     if sys.argv[1:2] == ["level"] and len(sys.argv) == 3:  # asked by hooks/level.js at the start of a turn
         print(level_of(mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())), sys.argv[2]))
         return 0
-    command = {"roster": command_roster, "open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
+    command = {"roster": command_roster, "open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "context": command_context, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
     if command:
         try:
             root = mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()))
@@ -721,7 +773,7 @@ def main() -> int:
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team language <language> | team reviewed [version] | team due <chat> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
+    print('usage: team roster | team language <language> | team reviewed [version] | team context [used|installed|save] | team due <chat> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
     return 1
 
 
