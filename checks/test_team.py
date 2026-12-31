@@ -422,6 +422,18 @@ class TeamTest(unittest.TestCase):
         self.assertEqual(self.hook("UserPromptSubmit", "ordinary chat", prompt="Check this."), {})
         self.assertEqual(self.command("language").returncode, 1)
 
+    def test_a_trial_in_the_scratch_folder_takes_nobodys_place(self):
+        self.join("Team Lead", "lead")
+        members = {path.name: path.read_text() for path in self.team.iterdir()}
+        trial = self.project / "tests" / "tmp" / "7" / "trial"
+        trial.mkdir(parents=True)
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": "trial", "cwd": str(trial), "transcript_path": "", "prompt": "Team role: Team Lead"}
+        for name in ("trial", "lead"):  # the second one is the chat of the real Team Lead in the wrong folder
+            result = subprocess.run([PYTHON, str(TEAM / "bin" / "team.py"), "hook"], input=json.dumps({**event, "session_id": name}).encode(), capture_output=True, cwd=trial,
+                                    env={**self.env, "CLAUDE_PROJECT_DIR": str(trial)})
+            self.assertEqual((result.returncode, result.stdout), (0, b""), result.stderr)
+        self.assertEqual({path.name: path.read_text() for path in self.team.iterdir()}, members)
+
     # the regular round
 
     def test_the_last_harness_review_is_kept_with_its_time(self):

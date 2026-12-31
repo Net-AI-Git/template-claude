@@ -489,6 +489,25 @@ pause, time.sleep = time.sleep, write""")
             self.assertIn("no memory folder is created", self.mem("list", "decision", cwd=folder, fails=True))
             self.assertFalse((folder / "_team").exists())
 
+    def test_a_trial_in_the_scratch_folder_never_reaches_the_project(self):
+        self.hook("SessionStart", source="startup")
+        plain, repository = (self.project / "tests" / "tmp" / "7" / name for name in ("plain", "repository"))
+        for folder in (plain / "deep", repository):
+            folder.mkdir(parents=True)
+        self.git(repository, "init", "-q")
+        for is_repository in (False, True):
+            if is_repository:
+                self.git(self.project, "init", "-q")
+            for folder in (plain / "deep", repository, plain.parent):
+                self.assertEqual(self.hook("SessionStart", folder, source="startup"), "")
+                self.assertIn("no memory folder is created", self.mem("new", "decision", "A trial", "--by", "user", text="Why: x.", cwd=folder, fails=True))
+        self.assertEqual(list((self.project / "_team" / "decisions").iterdir()), [])
+        for trial in (plain, repository):
+            (trial / "_team").mkdir()
+            shutil.copy(self.project / "_team" / "format.json", trial / "_team")
+            self.assertEqual(self.decide(cwd=trial).parent, trial / "_team" / "decisions")
+        self.assertEqual(self.decide(cwd=self.project / "tests" / "tmp").parent, self.project / "_team" / "decisions")
+
     def test_nothing_else_is_written_in_the_project_root(self):
         self.git(self.project, "init", "-q")
         self.hook("SessionStart", source="startup")

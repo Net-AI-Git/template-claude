@@ -40,6 +40,17 @@ class MemError(Exception):
 
 # --- where the memory lives ---
 
+def is_scratch(folder: Path) -> bool:
+    """The folder of a task in tests/tmp. Trials live there, and none is a part of the project around it."""
+    return folder.parent.parts[-2:] == ("tests", "tmp")
+
+
+def upwards(folder: Path) -> list:
+    """A folder and those above it that can hold its project."""
+    folders = [folder, *folder.parents]
+    return next((folders[:index + 1] for index, place in enumerate(folders) if is_scratch(place)), folders)
+
+
 def main_repository(folder: Path) -> Path:
     marker = folder / ".git"
     if marker.is_file():
@@ -52,7 +63,7 @@ def main_repository(folder: Path) -> Path:
 
 def outermost_repository(start: Path) -> "Path | None":
     found = None
-    for folder in [start, *start.parents]:
+    for folder in upwards(start):
         if folder == Path.home() or folder == Path(folder.anchor):
             break
         if (folder / ".git").exists():
@@ -70,7 +81,7 @@ def find_root(start: Path) -> Path:
         return start
     if start.name == ".claude":  # the harness of a project, never a project
         start = start.parent
-    return next((folder for folder in [start, *start.parents] if has_memory(folder)), start)
+    return next((folder for folder in upwards(start) if has_memory(folder)), start)
 
 
 def memory_folder(root: Path) -> Path:
@@ -115,7 +126,7 @@ def is_allowed(root: Path) -> bool:
         return True
     import tempfile  # slow to load, and every hook starts a new process
     config, temp = config_dir().resolve(), Path(tempfile.gettempdir()).resolve()
-    if root in (Path.home().resolve(), Path(root.anchor)):
+    if root in (Path.home().resolve(), Path(root.anchor)) or is_scratch(upwards(root)[-1]):
         return False
     return not any(root == parent or parent in root.parents for parent in (config, temp))
 
