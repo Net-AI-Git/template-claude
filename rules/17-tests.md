@@ -6,6 +6,7 @@ paths:
 # tests/ — Directory Standards
 
 > Applies to every `tests/` directory in the workspace — inside a service root and inside the shared root alike.
+> **Exception:** the shared root's `tests/harness/` holds the tests of `.claude/`. There, mocks, stubs, fakes and every other stand-in are allowed, and the test files lie flat.
 
 ## Purpose
 Workspace for **named test scenarios / experiments**. Every distinct task that has its own test fixtures, scripts, or analysis gets its **own subdirectory** under `tests/`. This is not a traditional `pytest` mirror tree — each subdirectory is a self-contained experiment package.
@@ -14,7 +15,8 @@ Workspace for **named test scenarios / experiments**. Every distinct task that h
 
 ```
 tests/
-├── tmp/                          ← shared root only — scratch workspace for ad-hoc model experiments (throwaway)
+├── tmp/<number of the Issue>/    ← shared root only — scratch workspace of one task, for ad-hoc model experiments (throwaway)
+├── harness/                      ← shared root only — the tests of `.claude/`, kept on this computer and in no repository
 ├── <test_name>/                  ← one directory per scenario, snake_case
 │   ├── README.md                 ← describes this specific test (REQUIRED)
 │   ├── inputs/                   ← fixtures consumed by the test
@@ -25,9 +27,9 @@ tests/
 ```
 
 ## Scratch Workspace — `tmp/`
-- All ad-hoc files the model creates or runs during an experiment, for any service, MUST live flat (no sub-directories) in the shared root's `tests/tmp/`. A service root has no `tests/tmp/`.
-- Run a scratch file against a service from that service root: `PYTHONPATH=. uv run python ../<shared root>/tests/tmp/<file>.py`.
-- Contents of `tmp/` are throwaway — no `README.md`, no commitment to preserve.
+- All ad-hoc files the model creates or runs during an experiment, for any service, MUST live in the shared root's `tests/tmp/<number of the Issue>/`, one folder for each task. A service root has no `tests/tmp/`.
+- Run a scratch file against a service from that service root: `PYTHONPATH=. uv run python ../<shared root>/tests/tmp/<number>/<file>.py`.
+- Contents of `tmp/` are throwaway — no `README.md`, no commitment to preserve. The folder of a task is deleted when the task is closed.
 - Do NOT write scratch files anywhere else in the repo. Do NOT promote a `tmp/` file to a real test — recreate it under a proper `<test_name>/` subdirectory instead.
 
 ## Coding Rules (specific to this directory)
@@ -65,6 +67,6 @@ Each `<test_name>/README.md` must include:
 - [ ] Every test lives in its own subdirectory — nothing at the top level of `tests/` (§Layout, §Forbidden)
 - [ ] Each subdirectory carries a `README.md`, never a `CLAUDE.md` (§Coding Rules)
 - [ ] That `README.md` has all six sections (§Required `README.md`)
-- [ ] Scratch files are flat in the shared root's `tests/tmp/` and nowhere else; no service root has `tests/tmp/` (§Scratch Workspace)
+- [ ] Scratch files are in the task's folder in the shared root's `tests/tmp/` and nowhere else; no service root has `tests/tmp/` (§Scratch Workspace)
 - [ ] Every external system is called for real — no mock, stub, fake or recorded response anywhere (§Coding Rules, §Forbidden)
 - [ ] No `print(...)` and no order dependency across subdirectories (§Forbidden)
