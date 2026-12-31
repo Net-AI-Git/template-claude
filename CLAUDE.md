@@ -40,8 +40,7 @@ When a skill or rule asks for "the plan", it means the one under the shared
 root, named after the feature — not a per-service copy.
 
 Every temporary file that a task makes goes into its folder in `tests/tmp/`: scripts, intermediate results, outputs. The folder is
-deleted when the task is closed. It replaces the scratchpad directory of the session. Only what comes from outside, such as a download,
-an unpacked archive or a cloned repository, stays in the scratchpad: inside the project, Claude Code loads the instructions it holds.
+deleted when the task is closed. It replaces the scratchpad directory of the session.
 
 ## The ruleset is law
 

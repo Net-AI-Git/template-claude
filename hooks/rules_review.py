@@ -10,7 +10,7 @@ Several chats share the project, each on a worktree under `.claude/worktrees/`: 
 `track-read` (PostToolUse on Read) and `end-answer` (PostToolBatch): record a rule file that the chat read itself, from the next answer on —
 Claude wrote every call of one answer before it read the result of any, and a Read that was refused has no PostToolUse.
 `require-rules` (PreToolUse on Write|Edit): denies a write whose governing rules are not recorded, and names the rule files to Read first —
-a path-scoped rule loads together with the Write or Edit that matches it, so the first write would otherwise be composed without it.
+a path-scoped rule loads together with the Write or Edit that matches it, so the first write would otherwise be composed without it. Scratch files in `tests/tmp/` are written without.
 `reset-rules` (SessionStart, matcher `compact|clear`): forgets the recorded rules, since compaction and /clear drop them from context.
 """
 
@@ -29,6 +29,7 @@ PROJECT_DIR = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
 RULES_DIR = os.path.join(PROJECT_DIR, ".claude", "rules")
 AGENT_FILE = os.path.join(PROJECT_DIR, ".claude", "agents", "rule-reviewer.md")
 STATE_DIR = os.path.join(tempfile.gettempdir(), "claude-rules-review")
+SCRATCH_DIR = "tests/tmp/"
 NEW_FILE_RULES = ["02-service-shape.md"]
 CLI_GLOBS = ["~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude*",
              "~/.vscode-server/extensions/anthropic.claude-code-*/resources/native-binary/claude*"]
@@ -336,7 +337,7 @@ def end_answer(hook_input: dict) -> None:
 
 def require_rules(hook_input: dict) -> None:
     relative_path = relative_to_project(hook_input.get("tool_input", {}).get("file_path", ""))
-    if not relative_path:
+    if not relative_path or relative_path.startswith(SCRATCH_DIR):
         return
     os.makedirs(session_dir(hook_input["session_id"]), exist_ok=True)
     with open(written_copies_file(hook_input["session_id"]), "a", encoding="utf-8") as handle:
