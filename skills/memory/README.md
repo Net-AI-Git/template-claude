@@ -47,9 +47,11 @@ The folder was named `_memory/` before. After the update everything goes on ther
 `_team/` is kept out of the repository of the project. It can have a private one of its own.
 
 ## Keep it in a private repository
-So that nothing is lost with the computer. Create an empty private repository for this project, then once in the project folder:
+So that nothing is lost with the computer. Create an empty private repository for this project, named `<project>-team-memory`, where `<project>` is the name of the project folder. The command takes no other name, so that the memory never goes to that of another project. Then once in the project folder:
 
-`bash .claude/skills/memory/bin/mem share https://github.com/owner/name`
+`bash .claude/skills/memory/bin/mem share https://github.com/owner/<project>-team-memory`
+
+A space or another character that GitHub does not take becomes `-`, as in `my-shop-team-memory` for the folder `my shop`. When no Latin letter or digit is left, choose the part before `-team-memory` yourself.
 
 From then on, the end of every turn pushes what changed, in the background. `share` without an address does it at once and says what is not there. It needs the `git` and `gh` programs, with `gh` logged in to an account that may write there.
 
