@@ -51,7 +51,7 @@ So that nothing is lost with the computer. Create an empty private repository fo
 
 `bash .claude/skills/memory/bin/mem share https://github.com/owner/<project>-team-memory`
 
-A space or another character that GitHub does not take becomes `-`, as in `my-shop-team-memory` for the folder `my shop`. When the folder name has a letter outside A to Z, such as a Hebrew one, or nothing is left of it, choose the part before `-team-memory` yourself.
+Spaces and other characters that GitHub does not take become one `-`, and a `-` at the start or the end is dropped: the folder `my shop` needs `my-shop-team-memory`, and `shop (1)` needs `shop-1-team-memory`. When the folder name has a letter outside A to Z, such as a Hebrew one, or nothing is left of it, choose the part before `-team-memory` yourself.
 
 From then on, the end of every turn pushes what changed, in the background. `share` without an address does it at once and says what is not there. It needs the `git` and `gh` programs, with `gh` logged in to an account that may write there.
 

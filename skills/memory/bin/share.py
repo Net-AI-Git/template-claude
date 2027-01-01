@@ -111,7 +111,7 @@ def connect(folder: Path, address: str) -> str:
             raise ShareError(f"{url} belongs to the project in {other.as_posix()}, and this folder is a copy of it. Delete {(folder / '.git').as_posix()}, and name another repository")
     foreign = any(letter.isalpha() and not letter.isascii() for letter in project.name)  # such as in Hebrew: what is left of it says nothing, so the user chooses
     own = "" if foreign else re.sub(r"[^A-Za-z0-9._-]+", "-", project.name).strip("-")  # GitHub takes no other characters
-    name = f"{own or '<name of the project in Latin letters>'}-team-memory"
+    name = f"{own or '<a name in Latin letters that you choose>'}-team-memory"
     if url != before["memory.address"] and not repository["name"].lower().endswith(f"/{name}".lower() if own else "-team-memory"):
         raise ShareError(f"the memory of this project goes only to a repository named {name}, and {url} has another name")
     if is_of_the_project(project, folder, repository["name"]):
