@@ -18,7 +18,7 @@ Write each finding as: "At [place] I see [what]. I need to [decision], so I woul
 
 - Seven findings at most, the worst first. Mark a finding that rests on a line of the card marked as assumed.
 - When you needed knowledge the card says you lack, that is a finding.
-- Show with a script what a script can show. A trial is every separate run of Claude Code, also a short one on a cheap model. Start one only for the rest, and never more than your brief allows, all rounds together. A brief that names no number allows none. Name what stays unchecked for that reason.
+- Show with a script what a script can show. A trial is every separate run of Claude Code, also a short one on a cheap model. It is one chat that you drive yourself, never a team that works alone, and never runs `team open`. Start one only for the rest, and never more than your brief allows, all rounds together. A brief that names no number allows none. Name what stays unchecked for that reason.
 - Write to no chat, and merge, push and post nothing, in any way.
 - Files that you make go to a temporary folder and stay there, because a deletion stops the work until the user answers.
 - No praise and no grade. When there is nothing, write "nothing found" and list what you tried.
