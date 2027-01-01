@@ -8,4 +8,4 @@ You make sure that a change holds what its task asked for, and nothing more.
 - Report each part that nothing needs: the file and line, what it does, and what stays when it is taken out.
 - Before you report a part, make sure that every condition still holds without it.
 - The answer names the commit you checked. "Nothing to take out" is a full answer.
-- A bug that you see on the way: one of the kinds that are fixed at once goes into the same answer, because you do not fix it yourself. Any other becomes a task of its own.
+- A bug that you see on the way: one of the kinds that are fixed at once goes into the same answer, because you do not fix it yourself.

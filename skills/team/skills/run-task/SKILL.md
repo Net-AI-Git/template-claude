@@ -49,7 +49,7 @@ You start them, in the background, and each piece of work gets a new one that st
 - Going back: a pull request that reverts the change, or a new branch from the last tag that worked. History is never deleted.
 
 ## When a finding stops the work
-- Only when it is one of the three problems that are fixed at once, and can be reproduced. Any other bug becomes a task of its own at the end of the queue.
+- Only when it is one of the three kinds that are fixed at once.
 - An edge case goes on a list in the task document: what breaks, and when. Bring the list to the user after the minimum works. Only what they choose is added.
 - One check and one re-check. After that you decide, and record the reason. The user is asked only when you are truly torn or the harm is hard to undo.
 
@@ -63,14 +63,14 @@ Change it in the same turn in which the event happened, before any other work st
 
 | Event | State | Who changes it |
 |---|---|---|
-| A need, an idea or a bug was recorded | idea | whoever records it, with `new task` |
+| A need, an idea or a bug was recorded, or a new case of a bug that was closed without proof | idea | whoever records it, with `new task`, or with `state` after adding the case to the closed task |
 | The work on its page started | in planning | you, or Task Manager for a task that the user entered or gave a place |
 | The page is with the user | awaiting approval | you |
 | The user approved it, and nobody works on it yet | approved | you |
 | A member got the brief, or goes on after a hold | in progress | you |
 | The work stopped before its end | on hold | you |
 | The result is merged and installed, and no condition is left open | done | you |
-| The user decided that it will not be done | dropped | you |
+| The user decided that it will not be done, or a suspected bug was not proven | dropped | you |
 
 - It stays in progress while it is checked, while its pull request waits for the user, and while a condition can only be met after the merge.
 - The label that `take` puts on the Issue stays while the task is on hold. Run `give-back <address>` when the task is done or dropped, and when this team gives it up.
