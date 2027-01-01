@@ -15,7 +15,7 @@
 - [The five laws](#the-five-laws)
 - [Rule file template](#rule-file-template)
 - [Skill file template](#skill-file-template)
-- [Writing for Claude Opus 5](#writing-for-claude-opus-5)
+- [What the model needs said, and left unsaid](#what-the-model-needs-said-and-left-unsaid)
 - [Frontmatter — hard platform constraints](#frontmatter--hard-platform-constraints)
 - [Anti-patterns](#anti-patterns)
 
@@ -182,12 +182,11 @@ description: <what it does, in the third person>. Use when <the task context and
 - Give `Step 1` a cheap early exit where one exists. Most invocations of a guard-style skill should
   end in the first step.
 
-## Writing for Claude Opus 5
+## What the model needs said, and left unsaid
 
-Five behaviours of Claude Opus 5 change what a prompt here should say, and two of them mean
-**deleting** text rather than adding it. On a newer model, re-test each one before relying on it.
+On a newer model, re-test each of these before relying on it.
 
-**Delete: self-verification scaffolding.** Opus 5 verifies its own work without being told. "Add a
+**Delete: self-verification scaffolding.** The model verifies its own work without being told. "Add a
 final verification step", "double-check your answer", "use a subagent to confirm" compound with that
 and produce over-verification — more tokens, no more quality. A verification step survives here only
 when it runs something external and objective: a compiler, a test suite, an HTTP call, an XML
@@ -199,22 +198,13 @@ the pass runs on the cheapest model, reads nothing else, and is capped in rounds
 **Delete: anti-laziness prompting.** `CRITICAL: you MUST…` on a tool or skill that under-triggered on
 an older model now over-triggers. Plain `Use X when…` is the correct strength.
 
-**Add: a delegation threshold wherever a skill mentions subagents.** Opus 5 delegates more readily
-than prior models, and delegation multiplies cost on small tasks. A skill that fans out says so
-conditionally — *when* the sweep is wide enough to justify it — and never delegates verification of
-its own work, except the cold reader above. Independent of cost: a subagent summary does not satisfy a read list, because `Explore`
-and `Plan` load neither `CLAUDE.md` nor this ruleset
+**Add: a delegation threshold wherever a skill mentions subagents.** Delegation multiplies cost on
+small tasks. A skill that fans out says so conditionally — *when* the sweep is wide enough to justify it —
+and never delegates verification of its own work, except the cold reader above. Independent of cost: a
+subagent summary does not satisfy a read list, because `Explore` and `Plan` load neither `CLAUDE.md` nor this ruleset
 ([`rules/01-teach-lesson.md`](rules/01-teach-lesson.md) Section 3).
 
-**Add: length calibration on anything written to disk.** Opus 5's files — reports, markdown
-documents, summaries — run longer than prior models'. Every skill that writes a document states the
-length it should be, or hands over a template whose shape decides it.
-
-**Add: narration cadence for long agentic runs.** Opus 5 narrates readily between tool calls. Where
-that matters, the shape of the updates is described positively — a positive example of the cadence
-you want beats a list of things not to say.
-
-**Scope.** Opus 5 can widen a task on its own judgement. Every skill here already ends with
+**Scope.** The model can widen a task on its own judgement. Every skill here already ends with
 `Hard Prohibitions`; the one that matters most is the one naming the files the skill may not touch.
 
 ## Frontmatter — hard platform constraints
@@ -230,7 +220,7 @@ invokes it on its own. `claude plugin validate .claude/skills` finds such a file
 - Forward slashes in every path. Never a Windows separator, never an absolute path, never `../` out of
   the skill directory. Use `${CLAUDE_SKILL_DIR}/<path>` for a bundled file that must resolve from any
   working directory, and `${CLAUDE_PROJECT_DIR}/<path>` for anything outside the skill.
-- Every MCP tool named fully qualified as `ServerName:tool_name`. A bare name does not resolve.
+- Every MCP tool named fully qualified as `mcp__<server>__<tool>`. A bare name does not resolve.
 - Optional fields, used only when the skill needs them: `when_to_use`, `disable-model-invocation`,
   `user-invocable`, `allowed-tools`, `disallowed-tools`, `context: fork` + `agent`, `background`,
   `paths`, `argument-hint`, `arguments`, `model`, `effort`, `hooks`.

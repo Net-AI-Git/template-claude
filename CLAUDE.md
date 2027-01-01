@@ -99,7 +99,7 @@ it. It carries no rules.
 
 Writing or changing one of those files — a rule, a skill, this map, the output style — follows
 [`prompt-authoring.md`](prompt-authoring.md): which mechanism holds which text, the rule and skill
-templates, and what Claude Opus 5 needs said (and left unsaid). Read it before you write.
+templates, and what the model needs said (and left unsaid). Read it before you write.
 
 ## Rule review after every code change
 
