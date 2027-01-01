@@ -1,6 +1,6 @@
 # Levels of thinking: the sources behind the table
 
-Read on 2026-12-29. "Documented" means that Anthropic names this level for this kind of work. "Measured" says on which model. Nobody measured the work of our own team, that is Issue 39.
+Read on 2026-12-29. "Documented" means that Anthropic names this level for this kind of work. "Measured" says on which model. Nobody measured the work of our own team, that is Issue 64 of template-claude.
 
 ## The sources
 - **S1** Claude Code documentation, "Choose an effort level". No date on the page. https://code.claude.com/docs/en/model-config
