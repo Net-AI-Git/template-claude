@@ -15,7 +15,7 @@ One record per event, written the moment it happens. A chat can be compacted or 
 | A change was finished and checked | `change` | `Checked:` and `Not checked:` |
 | Work stops here and someone else continues | `handoff` | `Done:`, `State:`, `Next:`, `Open:` |
 | A new task or idea | `task` | What is needed and why |
-| A suspected bug | `task` | How to repeat it, how many times it was tried, how many times it happened, and where the outputs are. After the fix the same cases run again, and their result goes next to the first |
+| A suspected bug | `task` | How to repeat it, how many times it was tried, how many times it happened, and where the outputs are. After the fix the same cases run again, and their result goes next to the first. Of a security hole name only the component, and write no details here |
 
 A lasting rule or preference goes to Claude's built-in memory, as always. When it came out of a decision, record the decision once and let the built-in memory point to it.
 
