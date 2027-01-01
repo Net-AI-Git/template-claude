@@ -7,8 +7,8 @@ required to interpret it.
 
 Read this before changing anything under `rules/`. It answers *where a path may point*.
 [`prompt-authoring.md`](prompt-authoring.md) answers the other half — *how the text itself is
-written*: which mechanism holds which instruction, the rule and skill templates, and the Claude
-Opus 5 levers. The two do not overlap; every template there assumes the law below.
+written*: which mechanism holds which instruction, the rule and skill templates, and what
+the model needs said. The two do not overlap; every template there assumes the law below.
 
 ---
 
@@ -18,10 +18,7 @@ Opus 5 levers. The two do not overlap; every template there assumes the law belo
 > own siblings under `.claude/`. Never a top-level directory, and never a placeholder that another
 > file resolves.**
 
-The law binds `rules/`, `skills/`, `output-styles/` and `CLAUDE.md` alike — not `rules/` alone. Five
-skills carried 17 `<service>` / `<helper>` tokens until 2026-09-16, each with an instruction to "read
-the workspace-root `CLAUDE.md` to find the actual directories". That is the coupling this repository
-exists to avoid, wearing a different filename.
+The law binds `rules/`, `skills/`, `output-styles/` and `CLAUDE.md` alike — not `rules/` alone.
 
 Nothing in Claude Code resolves a `<placeholder>` — it is inert prose. A ruleset that says
 "`<service>/src/conts.py`" and relies on a file outside `.claude/` to explain what `<service>` means
@@ -61,24 +58,17 @@ drift, and `docs/en/memory.md` warns that when two instructions disagree Claude 
 
 ## Why there are no `CLAUDE.md` files next to the code
 
-Until 2026-09-16 this workspace carried **27** `CLAUDE.md` files: one per service root, one per layer
-under each `src/`, one per shared-root directory. Twenty of them were byte-identical duplicates across
-two services, `tests/` existed in three copies, and 118 markdown links pointed from them back into
-`.claude/`. Twenty-four were deleted and their content moved into `rules/` as `02-service-shape.md`,
-`10`–`17` and `20`–`24`.
-
 Three reasons, in order of weight:
 
-1. **A standard repeated per service is a standard that diverges.** The two services' layer files were
-   identical to the byte. Nothing kept them that way.
-2. **It is what the mechanism is for.** `docs/en/memory.md` — *"Reach for a path-scoped rule over a
-   nested `CLAUDE.md` when the instruction regards a cross-cutting concern or file that appears in
-   multiple corners of the codebase."* A rule on `*/src/services/**/*` covers every service that will
-   ever exist in the tree; a nested `CLAUDE.md` covers one and must be copied for the next.
+1. **A standard repeated per service is a standard that diverges.** Nothing keeps the copies the same.
+2. **It is what the mechanism is for.** A path-scoped rule loads for every file that matches it
+   (https://code.claude.com/docs/en/memory#path-specific-rules). A rule on
+   `**/src/services/**/*` covers every service that will ever exist in the tree; a nested `CLAUDE.md`
+   covers one and must be copied for the next.
 3. **Only one of the two can travel.** A file inside a service directory cannot be pulled from this
    repository. The content was outside the portable unit, which is the whole problem.
 
-What the move did **not** buy, so nobody designs around a myth: compaction behaviour is identical.
+What this does **not** buy, so nobody designs around a myth: compaction behaviour is identical.
 `docs/en/context-window.md` puts path-scoped rules and nested `CLAUDE.md` in the same row — both
 reload only when their trigger file is read, written or edited again. On a write they arrive after the
 content was composed; the `require-rules` hook and `01-teach-lesson.md` Section 2 cover that, and the
@@ -100,18 +90,17 @@ short — the ~30-line ceiling exists so it is still read. The team edits it fre
 never does.
 
 The workspace map lives at [`CLAUDE.md`](CLAUDE.md) in *this* directory, not at the workspace root.
-`docs/en/claude-directory.md` supports both locations and recommends this one *"if you prefer to keep
-the project root clean"*. A root `CLAUDE.md` existed alongside it until 2026-09-16 and was deleted:
-`docs/en/memory.md` says discovered files **concatenate rather than override**, so two maps do not
-resolve to one — they both load, and they drift.
+Claude Code takes it from either place, and concatenates all the files that it finds
+(https://code.claude.com/docs/en/memory), so a second map at the workspace root does not override
+this one — they both load, and they drift.
 
 ## The three isolation devices
 
 Applied in this order of preference:
 
 1. **Unit-relative path** — drop the root segment entirely. `<service>/src/repositories/x.py` →
-   `src/repositories/x.py`. Any path in the ruleset written *without* a leading `*/` is relative to a
-   service root. This is the default and covers most cases.
+   `src/repositories/x.py`. Any path in the ruleset written *without* a leading `*/` or `**/` is
+   relative to a service root. This is the default and covers most cases.
 2. **Name-free glob** — for anything that must cross a root boundary. `<helper>/plans/` →
    `*/plans/`. Also the only form usable in `paths:` frontmatter.
 3. **Structural predicate** — for the rare statement that has to distinguish the roots: *"the shared
@@ -126,48 +115,26 @@ by name — it is directory-independent by construction.
 (`docs/en/memory.md` — *"Rules can be scoped to specific files using YAML frontmatter with the
 `paths` field"*). Invent no others.
 
-Globs are matched against project-root-relative paths, so `*/src/**/*.py` **already is** the service
-root predicate expressed name-free: "one level down, contains `src/`". That is the whole trick — the
+Globs are matched against paths relative to the folder that contains `.claude/`, wherever the session starts
+(https://code.claude.com/docs/en/memory#path-specific-rules), so `**/src/**/*.py` **already is** the
+service root predicate expressed name-free: "at any depth, contains `src/`". That is the whole trick — the
 targeting layer needs no vocabulary at all.
 
-Current scoping, all name-free:
+Which files load a rule stands in its own `paths:`, and for the directory rules also in the table of
+[`rules/00-overview.md`](rules/00-overview.md).
 
-| File | Loads |
-|---|---|
-| `00`, `01`, `02-service-shape.md` | no `paths:` — resident every session, re-injected after `/compact` |
-| `03-code-layout.md`, `05-error-and-logging.md` | `**/src/*.py`, `**/src/**/*.py`, `**/main.py` |
-| `04-code-quality.md` | the same three, plus `**/tests/**/*.py` |
-| `10-src-package.md` | `**/src/*.py` — the package root only, never the layers below it |
-| `11`…`14` | `**/src/{services,repositories,routes,schemas}/**/*` |
-| `15-data.md` | `**/src/data/**/*`, `*/evaluations/**/*` |
-| `16-prompts.md` | `**/src/prompts/**/*` |
-| `17-tests.md` | `**/tests/**/*` |
-| `18` | `*/scripts/**/*` |
-| `19-tools.md` | `**/src/tools/**/*` |
-| `20-agents.md` | `**/src/agents/**/*` |
-| `21-docker.md` | `**/Dockerfile*`, `**/.dockerignore` |
-
-**Name-freedom and correct targeting are two different properties.** Both `04` and `20` once had only
-the first, and both were narrowed on 2026-09-16. `04` was `**/*.py`, which matched this directory's own
-`reference/` templates, tooling shipped inside `skills/`, the vendored docs mirror, and any sibling
-checkout beside the services — a 100-plus-line rule with a 20-item checklist loading against files it
-was never written for. `20` was `*/docs/**`, which reached into a separate git repository the workspace
-map declares out of scope. Both were fixed by enumerating unit-relative shapes instead of reaching for
-a bare `**`. Breadth is not portability, and a glob that names no directory can still point at the
-wrong one.
+**Name-freedom and correct targeting are two different properties.** A bare `**/*.py` names no directory, and it
+also matches this directory's own `reference/` templates, tooling shipped inside `skills/`, and any sibling
+checkout beside the services. Enumerate unit-relative shapes instead of reaching for a bare `**`.
 
 `10` is the one rule whose narrow form is deliberate: it governs files sitting directly in `src/`, so
-`*/src/*.py` is correct and `**/*` there would swallow every layer and duplicate `11`–`17`.
+`**/src/*.py` is correct and `**/*` there would swallow every layer and duplicate `11`–`17`.
 
 ## Enforcement is name-free too
 
-`settings.json` carries the approval gates as `permissions.ask` rules. Every path there is a
-`**/`-anchored glob for the same reason the rules are — it must survive a rename:
-
-```
-Edit(**/src/repositories/observability_repository.py)
-Edit(**/src/repositories/tracing_repository.py)  ·  Edit(**/Dockerfile*)  ·  Edit(**/.dockerignore)  ·  Bash(gh *delete*)
-```
+[`settings.json`](settings.json) carries the approval gates as `permissions.ask` rules, and what is
+blocked as `permissions.deny`. Every file path there is a `**/`-anchored glob for the same
+reason the rules are — it must survive a rename.
 
 Use `Edit(...)`, never `Write(...)` — `docs/en/permissions.md` states that a `Write(path)` rule is
 accepted but never consulted, and warns at startup.
@@ -215,14 +182,13 @@ Say these out loud rather than pretending they are solved:
 
 ## Reuse across repositories
 
-**A plugin cannot ship rules.** `docs/en/plugins-reference.md` enumerates plugin components — skills,
-agents, hooks, MCP servers, LSP servers, monitors — and the manifest has no `rules` field. It is
-explicit that *"a `CLAUDE.md` file at the plugin root is not loaded as project context… To ship
-instructions that load into Claude's context, put them in a skill."* Converting this ruleset to a
-skill would lose `paths:` auto-loading entirely.
+**A plugin cannot ship rules.** Neither the fields of its manifest nor its standard layout has rules
+(https://code.claude.com/docs/en/plugins-reference, "Fields" and "Standard layout"). A `CLAUDE.md` at the
+plugin root is not loaded either: instructions in a plugin go in a skill. Converting this ruleset
+to a skill would lose `paths:` auto-loading entirely.
 
 **User-level rules (`~/.claude/rules/`) are the wrong home.** They apply to every project on the
-machine, and every glob here encodes a `*/src/`, `*/tests/`, `*/plans/` layout — in an unrelated repo
+machine, and every glob here encodes a `**/src/`, `**/tests/`, `*/scripts/` layout — in an unrelated repo
 they would fire on coincidentally-shaped directories.
 
 ### How this copy is distributed
@@ -273,18 +239,10 @@ host for every change made here.
 - [ ] Verified, not assumed: start a session, `/context` shows which rules loaded, `/permissions`
       shows which gates are live
 
-## Verified by observation, not by documentation
+## Still unspecified
 
-The whole targeting layer rests on one unstated assumption: that `paths:` globs anchor to the
-**project root**. They do. Observed 2026-09-16, session started at the workspace root: reading a
-service directory's `src/services/<feature>_service.py` loaded `03`, `04` and `05` — so
-`*/src/**/*.py` matched a path whose first segment is the service directory, and `*` consumed
-exactly one segment. The claim in **The targeting layer** above now has evidence behind it rather
-than inference.
-
-Still unspecified — do not design around a guess: what a `paths:` glob anchors to when the session
-starts in a *subdirectory*; whether `**` matches zero path segments; whether HTML comments are
-stripped from rule files as they are from `CLAUDE.md`.
+Do not design around a guess: whether `**` matches zero path segments; whether HTML comments are stripped from
+rule files as they are from `CLAUDE.md`.
 
 Prefer the documented `**/*` form over a bare trailing `**`. `docs/en/memory.md`'s pattern table
 gives `src/**/*` for "all files under `src/`" and never shows a trailing `**` — a form that is not in

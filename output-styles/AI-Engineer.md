@@ -60,7 +60,3 @@ Same answer, wrong length — do not write this:
 
 Right: one line of cause, one line of code, stop.
 </example>
-
-<tone_preference>
-Keep chat replies and written files short. Lead with the answer.
-</tone_preference>
