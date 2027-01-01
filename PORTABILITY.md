@@ -182,10 +182,10 @@ Say these out loud rather than pretending they are solved:
 
 ## Reuse across repositories
 
-**A plugin cannot ship rules.** https://code.claude.com/docs/en/plugins-reference#standard-layout lists
-everything a plugin can hold, such as skills, agents, hooks and workflows, and rules are not in it. A
-`CLAUDE.md` at the plugin root is not loaded either: instructions in a plugin go in a skill. Converting this
-ruleset to a skill would lose `paths:` auto-loading entirely.
+**A plugin cannot ship rules.** Neither the fields of its manifest nor its standard layout has rules
+(https://code.claude.com/docs/en/plugins-reference, "Fields" and "Standard layout"). A `CLAUDE.md` at the
+plugin root is not loaded either: instructions in a plugin go in a skill. Converting this ruleset
+to a skill would lose `paths:` auto-loading entirely.
 
 **User-level rules (`~/.claude/rules/`) are the wrong home.** They apply to every project on the
 machine, and every glob here encodes a `**/src/`, `**/tests/`, `*/scripts/` layout — in an unrelated repo
