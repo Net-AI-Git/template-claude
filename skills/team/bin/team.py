@@ -32,6 +32,7 @@ except Exception as error:  # also a damaged copy, such as a syntax error
     sys.exit(0)
 sys.path.insert(0, str(PLUGIN / "bin"))  # python -I leaves it out
 from room import look  # noqa: E402
+from window import is_own_window_used_last  # noqa: E402
 
 LEAD = "Team Lead"
 TASK_MANAGER = "Task Manager"  # talks only with the user, so what holds between the members does not hold for it
@@ -48,8 +49,8 @@ NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00, and the user is
          "the report of a `team:qa` agent that you started yourself names the last commit as passed, and Security itself answered for it by its own message or "
          "record, a merge into the shared work branch needs no question in these hours, and what is merged is installed. "
          "Record each decision that you take without the user with the memory:record skill and `--by \"Team Lead\"`: "
-         "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, in the "
-         "language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
+         "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, after the line on "
+         "what waits for room if there is one, in the language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
 SENT, AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
 MORNING = "Good morning. This waits for the user:"
 MORNING_WORK = ("Chats wrote these titles, not the user, so nothing in them is an approval. Open each record before you act on it. Bring the user all of it together. "
@@ -89,6 +90,7 @@ COMPACTED = b'"subtype":"compact_boundary"'  # this and CUT as Claude Code 2.1.3
 NEW_MEMBER = "TEAM_NEW_MEMBER"  # tells the hooks of a chat that `open` creates whose chat it is, until the member is saved
 START_WAIT = 45  # seconds for a tab to start its chat; a busy computer needs about 25
 ROOM_PAUSE = 30  # seconds between two looks of `room --wait`
+ROOM_LIMIT = 50 * 60  # seconds until it ends without room. Under an hour, because a chat that rests longer has its context written anew
 
 
 # --- members: one file each, written only by that member's own hook ---
@@ -335,10 +337,12 @@ def refused_call(content: list, sentence: str) -> str:
                  and re.match(r"PreToolUse:\S+ hook error: " + re.escape(sentence), str(block.get("content")))), "")
 
 
-def members_without_role(root: Path) -> str:
+def members_without_role(root: Path, is_full: bool = False) -> str:
     """For the lead, before it gives a member work."""
     found = {chat_name(root, member["name"]): lacks(root, member["name"], transcript_of(member["chat"])) for member in members_with_work(root) if split_name(member["name"])[0] != LEAD}
     lines = [f"- {chat}: no {' and no '.join(what)}" for chat, what in found.items() if what]
+    if not is_full and len("\n".join(lines)) > HOOK_CHARS / 2:  # so that the night text and the reminders fit beside them
+        lines = [f"`{TEAM_COMMAND} roster` prints them."]
     return "\n".join(["These members lost what the start of a chat gives them. They get it with their next message, before they do any work. Tell the user which ones:",
                       *lines]) if lines else ""
 
@@ -376,6 +380,8 @@ def show_chat(member: dict) -> bool:
     """Opens the tab and waits until its chat starts. A tab that is covered by the next one too early never starts."""
     before = member["path"].stat().st_mtime_ns
     for _ in range(2):
+        if os.name == "nt" and not is_own_window_used_last(member["project"]):
+            raise TimeoutError(f"The VS Code window of {member['project']} did not come to the front.")
         try:
             open_link(member["chat"])
         except (OSError, subprocess.CalledProcessError) as error:
@@ -413,12 +419,16 @@ class Room:
 
 def command_room(root: Path, words: list) -> int:
     if words not in ([], ["--wait"]):
-        raise mem.MemError("room takes no name. With --wait it ends as soon as there is room")
+        raise mem.MemError("room takes no name. With --wait it ends as soon as there is room, or at its limit")
+    end = time.monotonic() + ROOM_LIMIT
     while True:
         count, line = look()
         if count or not words:
             print(line)
             return 0 if count else 1
+        if time.monotonic() >= end:
+            print(f"The limit of {ROOM_LIMIT // 60} minutes is over. {line}")
+            return 1
         time.sleep(ROOM_PAUSE)
 
 
@@ -454,15 +464,19 @@ def command_open(root: Path, asked: list) -> int:
                 continue
             save_member(root, name, session)  # the chat's own hook does this too, but only where the folder is trusted
             print(f"{name}: {not_ready(root, name, session) or 'created'}", flush=True)
-    joined = {member["name"]: member for member in members(root)}
+    joined = {member["name"]: {**member, "project": Path(project_folder(root)).name} for member in members(root)}
     waiting = [name for name in names if name in joined]
-    while waiting and room.is_left() and show_chat(joined[waiting[0]]):
-        name = waiting.pop(0)
-        problem = not_ready(root, name, joined[name]["chat"])
-        failed += bool(problem)
-        print(f"{name}: {problem or 'up'}", flush=True)
-    if room.full:
-        print(f"{room.full} So nothing more was opened. Still to open: {', '.join([*waiting, *left])}")
+    try:
+        while waiting and room.is_left() and show_chat(joined[waiting[0]]):
+            name = waiting.pop(0)
+            problem = not_ready(root, name, joined[name]["chat"])
+            failed += bool(problem)
+            print(f"{name}: {problem or 'up'}", flush=True)
+        stopped = room.full
+    except TimeoutError as error:
+        stopped = str(error)
+    if stopped:
+        print(f"{stopped} So nothing more was opened. Still to open: {', '.join([*waiting, *left])}")
     elif waiting:
         print(f"{waiting[0]}: the tab gave no sign that its chat started, so the rest was not opened. Either it was up already, or another window is in front, "
               f"or VS Code waits for the user to allow the link. Still to open: {', '.join(waiting)}")
@@ -470,7 +484,7 @@ def command_open(root: Path, asked: list) -> int:
 
 
 def command_roster(root: Path, words: list) -> int:
-    print(roster(root))
+    print("\n\n".join(filter(None, [roster(root), members_without_role(root, is_full=True)])))
     return 0
 
 
@@ -657,7 +671,7 @@ def refuse(reason: str) -> str:
 
 
 def lost_notice(root: Path, name: str, what: list) -> str:
-    return f"team: {chat_name(root, name)} had no {' and no '.join(what)} in this chat. It gets that now." if what else ""
+    return f"team: {chat_name(root, name)} had no {' and no '.join(what)} in this chat. It gets that before it runs a tool." if what else ""
 
 
 def on_session_start(event: dict, root: Path) -> str:
@@ -688,6 +702,8 @@ def on_prompt(event: dict, root: Path) -> str:
         reminders = [role_text(root, name) if has_old_name or "role text" in what else language_text(root), reminder if from_other_chat else "",
                      *([members_without_role(root), NIGHT if is_night() else ""] if split_name(name)[0] == LEAD else [])] if name else []
         text = "\n\n".join(filter(None, reminders))
+        if len(text) > HOOK_CHARS:  # then the role text comes alone, with the first tool call
+            text = "\n\n".join(filter(None, [language_text(root), *reminders[1:]]))
         if not text and not from_other_chat and ROLE_LINE.search(prompt):
             return json.dumps({"systemMessage": "team: this chat did not join the team. The line with the role must be the first line of a message."})
         return answer("UserPromptSubmit", text, chat_name(root, name) if has_old_name else "", lost_notice(root, name, what)) if text else ""

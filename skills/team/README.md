@@ -6,7 +6,7 @@ A team of permanent chats for one project. Each chat has one role, and Team Lead
 1. Copy this whole folder and the `memory` folder to `.claude/skills/` in the other project.
 2. Open the project and approve the trust question if it appears. Then open a **new** chat.
 3. Write as its first message: `Team role: Team Lead`, and in the next line, in your own language, that it should set up the team. Every chat will write to you in that language.
-4. Team Lead opens the others as tabs, one after the other, in about five minutes. Stay in this window meanwhile, because the tabs open in the window that was used last. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
+4. Team Lead opens the others as tabs, one after the other, in about five minutes. Stay in this window meanwhile, because the tabs open in the window that was used last. On Windows, when another project is open too, the window of this one comes to the front by itself before each tab. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
 5. To see them as one group: in the session list, hold Ctrl (Cmd on a Mac) and click each of them, right-click, and choose the new group. Once is enough.
 
 From then on, talk to Team Lead. Tell it at the start which branch is the shared work branch, such as `develop` and not the main branch, and where merged work is installed: no setting names them. You can enter any other chat and talk to it too.
@@ -90,4 +90,4 @@ Delete this folder, and `_team/teams/<team>/team/`, where `<team>` is the word i
 - A chat that you open yourself with `Team role: <name>` is no member when the hook of that message was cancelled. Write the line again.
 - Keep all chats in the same permission mode. Otherwise messages may wait for approval.
 - Work costs, not open chats. As many tasks run at the same time as the computer can carry: 6 GB of memory and 25% of the processor always stay free, and without that no new work starts and no member is opened. Work in progress goes on. The two numbers stand at the top of `bin/room.py`. On a computer that rarely has 6 GB free, the team rarely starts anything.
-- While a task waits for room, a command in the background of Team Lead's chat looks every half minute. A window reload ends it, and nothing looks again until the next message to Team Lead. The computer is read on Linux and Windows. Anywhere else nothing limits the team.
+- While a task waits for room, a command in the background of Team Lead's chat looks every half minute. After 50 minutes without room it ends, and Team Lead says what waits and starts it again. A window reload ends it, and nothing looks again until the next message to Team Lead. The computer is read on Linux and Windows. Anywhere else nothing limits the team.

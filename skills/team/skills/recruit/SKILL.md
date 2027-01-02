@@ -33,10 +33,11 @@ Say which members are up. After a first setup, or when a member was added, expla
 3. Give it a name.
 
 ## Gotchas
-- "No room for another member at work": the computer is short of memory or processor, and `open` stopped before the members it names. Do not ask the user. Run `<command> room --wait` in the background, and `open` with those names when it ends.
+- "No room for another member at work": the computer is short of memory or processor, and `open` stopped before the members it names. Do not ask the user. Run `<command> room --wait` in the background, and `open` with those names when it ends with room. When it says that its limit is over, say in one line which members wait and since when, open nobody, and run it again.
 - "its chat has no role text": Claude Code cancelled a hook, mostly because the computer is loaded. The member is in the team, and gets its role with its next message, before it works. Tell the user which one it is. There is no need to open it again.
 - The first time, VS Code asks the user whether the extension may open a link. Until they answer, no tab opens. Say so before you run it: choose Open, and mark that it should not ask again.
-- The tabs open in the VS Code window that was used last. When it belongs to another project, an empty chat opens there with "Couldn't open that session here". The members exist all the same: ask the user to go to this project's window, and run `open` again with their names.
+- The tabs open in the VS Code window that was used last. On Windows, when more than one is open, the window of this project comes to the front by itself before each tab. When it does not, no tab opens: `open` says which window the user should go to, and goes on by itself when they are there. Nothing tells you, so look at the output of `open` after about a minute. After 10 minutes it ends and names the members that are still to open.
+- On a Mac and on Linux no window is brought to the front. When the one used last belongs to another project, an empty chat opens there with "Couldn't open that session here". The members exist all the same: ask the user to go to the window of this project, and run `open` again with their names.
 - A tab starts its chat only while it is shown. That is why the tabs open one by one, and why another tab in front stops them.
 - Without VS Code, or when the command fails: the user opens a chat and writes `Team role: <name>` as its first message. That line alone makes it a member.
 - `/clear` may make a chat a stranger again. The same first line brings it back.
