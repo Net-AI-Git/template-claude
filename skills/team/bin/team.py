@@ -562,6 +562,11 @@ def command_context(root: Path, words: list) -> int:
     return 0
 
 
+def command_clean(root: Path, words: list) -> int:
+    import clean  # only here, because every hook of every chat runs this file
+    return clean.command(root, words)
+
+
 # --- tasks that several teams share ---
 
 def command_name(root: Path, words: list) -> int:
@@ -774,7 +779,7 @@ def main() -> int:
     if sys.argv[1:2] == ["level"] and len(sys.argv) == 3:  # asked by hooks/level.js at the start of a turn
         print(level_of(mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())), sys.argv[2]))
         return 0
-    command = {"roster": command_roster, "open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "context": command_context, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
+    command = {"roster": command_roster, "open": command_open, "room": command_room, "language": command_language, "reviewed": command_reviewed, "context": command_context, "clean": command_clean, "due": command_due, "name": command_name, "take": command_take, "give-back": command_give_back}.get(" ".join(sys.argv[1:2]))
     if command:
         try:
             root = mem.find_root(Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()))
@@ -783,7 +788,7 @@ def main() -> int:
         except mem.MemError as error:
             print(f"team: {error}", file=sys.stderr)
             return 1
-    print('usage: team roster | team language <language> | team reviewed [version] | team context [used|installed|save] | team due <chat> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
+    print('usage: team roster | team language <language> | team reviewed [version] | team context [used|installed|save] | team clean [delete] | team due <chat> | team open [member ...] | team room [--wait] | team name <name> | team take <Issue> | team give-back <Issue>', file=sys.stderr)
     return 1
 
 

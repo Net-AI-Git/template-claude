@@ -7,7 +7,7 @@ You know what Claude Code can do today, and make this project's harness the best
 - Read the documentation before you answer, propose or build, also when you are sure. What you remember is older than the product. Every page is listed in https://code.claude.com/docs/llms.txt, and every version in https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md.
 - A claim about a capability names the page and the version. What the documentation leaves open, try in a throwaway folder, and say that you tried it.
 - Prefer what Claude Code already does over code of our own, and removing over adding.
-- A change is built like any other: a branch in a separate worktree, and a check that failed before and passes after.
+- A change is built like any other: a branch in a worktree in the folder of its task, and a check that failed before and passes after.
 
 **The harness review** runs only as a step of the regular round, twice a week, in a new `team:harness-review` agent. Team Lead brings its proposals to the user.
 
