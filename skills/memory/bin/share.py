@@ -20,6 +20,7 @@ import issues
 from mem import parse
 
 BRANCH, PUSHED = "refs/heads/main", "refs/memory/pushed"  # the second one is the last commit that this component pushed or took
+FETCHED = "refs/memory/fetched"  # git moves it when everything of the commit has arrived
 LEFT_LOCK_SECONDS = 60  # of a git that was killed
 STAYS_HERE = ("here.txt", "**/*.part", "teams/*/local/chats/**",  # the last answers: they change with every turn
               *(f"teams/*/local/{name}" for name in ("*.lock", "last-sync", "imported.json", "not-pushed.txt")))
@@ -158,15 +159,16 @@ def last_commit(folder: Path, address: str) -> str:
 
 
 def is_here(folder: Path, commit: str) -> bool:
-    return bool(answer(folder, "cat-file", "-t", commit))
+    """With all its files. A fetch that was stopped leaves the commit alone, and then no name leads to it."""
+    return bool(answer(folder, "for-each-ref", "--points-at", commit, FETCHED, PUSHED, BRANCH))
 
 
 def refuse_another_project(folder: Path, repository: dict, theirs: str, team: str) -> None:
     """A commit that goes on from what this folder pushed or took needs no more. Any other one has to be of a project with the same tasks, and that is asked before anything is taken."""
     address, last = repository["url"], answer(folder, "rev-parse", "-q", "--verify", PUSHED) or answer(folder, "rev-parse", "-q", "--verify", BRANCH)  # the second one after a clone
     if last and not is_here(folder, theirs):
-        git(folder, "fetch", "-q", "--no-tags", address, BRANCH)
-    if answer(folder, "merge-base", last, theirs) if last else is_here(folder, theirs):
+        git(folder, "fetch", "-q", "--no-tags", address, f"+{BRANCH}:{FETCHED}")
+    if answer(folder, "merge-base", last, theirs) if last else answer(folder, "cat-file", "-t", theirs):  # without `last`, one that is here was made here, or was let in before
         return
     ask, place = ("api", "--hostname", repository["host"]), f"repos/{repository['name']}/contents"
     try:
@@ -234,7 +236,7 @@ def fetch(folder: Path, address: str, team: str) -> str:
     if theirs:
         refuse_another_project(folder, repository, theirs, team)
         if not is_here(folder, theirs):
-            git(folder, "fetch", "-q", "--no-tags", address, BRANCH)
+            git(folder, "fetch", "-q", "--no-tags", address, f"+{BRANCH}:{FETCHED}")
     return theirs
 
 
