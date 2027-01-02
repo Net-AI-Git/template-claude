@@ -90,6 +90,7 @@ COMPACTED = b'"subtype":"compact_boundary"'  # this and CUT as Claude Code 2.1.3
 NEW_MEMBER = "TEAM_NEW_MEMBER"  # tells the hooks of a chat that `open` creates whose chat it is, until the member is saved
 START_WAIT = 45  # seconds for a tab to start its chat; a busy computer needs about 25
 ROOM_PAUSE = 30  # seconds between two looks of `room --wait`
+ROOM_LIMIT = 50 * 60  # seconds until it ends without room. Under an hour, because a chat that rests longer has its context written anew
 
 
 # --- members: one file each, written only by that member's own hook ---
@@ -416,12 +417,16 @@ class Room:
 
 def command_room(root: Path, words: list) -> int:
     if words not in ([], ["--wait"]):
-        raise mem.MemError("room takes no name. With --wait it ends as soon as there is room")
+        raise mem.MemError("room takes no name. With --wait it ends as soon as there is room, or at its limit")
+    end = time.monotonic() + ROOM_LIMIT
     while True:
         count, line = look()
         if count or not words:
             print(line)
             return 0 if count else 1
+        if time.monotonic() >= end:
+            print(f"The limit of {ROOM_LIMIT // 60} minutes is over. {line}")
+            return 1
         time.sleep(ROOM_PAUSE)
 
 
