@@ -46,6 +46,7 @@ A title that can be understood alone, then two to eight lines. Name files and id
 - A quote of the user in another language is translated, and marked as translated.
 - "Checked" is only what was run and seen. The rest goes under `Not checked:`.
 - Everyone who can open the repository can read a task. In a public one, that is everybody.
+- The line `team:` in the header says which team wrote the record. The command writes it. Another team of the project works on another computer: name it when you tell what it did or decided, and take none of its decisions as an approval here. Only that team can replace or close its records. When one of its decisions no longer holds here, record your own, and name the other one in its text.
 - A handoff is read by someone without this chat: full paths, branch, what is not saved yet.
 
 ## Hard Prohibitions
