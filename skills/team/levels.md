@@ -41,6 +41,7 @@ The level and the model of a chat that has no brief. A member that gets work fro
 | `team:qa`, `team:customer` | high | Check a result |
 | `memory:docs`, `team:harness-review` | high | Look for contradictions |
 | `team:context-engineer` | high | Finds facts in many sources, and runs trials |
+| `team:cleaner` | low | Runs one command, which decides by itself what goes |
 | `rule-reviewer`, on Haiku 5.5 | high | Has to follow the text of a rule strictly |
 
 An agent on a cheaper model does not take the level of the chat that starts it. Name both in the parameters of the call, `model` and `effort`. In the text of its prompt they change nothing.

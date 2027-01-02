@@ -33,15 +33,15 @@ Project Manager joins in long work, and keeps the list of versions in all work.
 ## The agents that you start
 You start them, in the background, and each piece of work gets a new one that starts from nothing. A member that wants a check asks you.
 
-- **The brief of `team:qa`** holds the conditions word for word from the task document, the branch and the commit, how to run the result, and how many trials with a real chat it may start. It does not say who built it or what they say about it, and it does not name the pull request, whose description is theirs.
+- **The brief of `team:qa`** holds the conditions word for word from the task document, the branch and the commit, the folder of the task in `tests/tmp/`, how to run the result, and how many trials with a real chat it may start. It does not say who built it or what they say about it, and it does not name the pull request, whose description is theirs.
 - **A re-check of the same work** goes on with the same agent, so that it knows its findings: send it the new commit with SendMessage, by its id. Write the id into the task document when you start it, because a compaction can take it from you.
 - **Its report** is the check of the commit that it names, and of no later one.
-- **`team:customer`** gets the result and the card, and nothing else but the number of trials. What the card does not say, you ask the user. A finding that rests only on a line marked as assumed does not stop the work. After a real delivery, send Product Manager what the recipient said.
+- **`team:customer`** gets the result and the card, and nothing else but the folder of the task in `tests/tmp/` and the number of trials. What the card does not say, you ask the user. A finding that rests only on a line marked as assumed does not stop the work. After a real delivery, send Product Manager what the recipient said.
 - **`memory:docs`** gets the records that the task names, or the whole memory.
 - **`team:context-engineer`** runs in the regular round. Start it in between when an agent lacked something or seems to hold too much, with the case and the records that settle what the agents hold. Before its proposal to take out or shorten something goes to the user, `team:qa` checks the results of its comparison runs. The brief does not say what was compared, or which result comes from which copy. After the report of `team:qa` run `context used <id of that team:qa agent>` of the team component. The command counts `team:context-engineer` by itself.
 
 ## Merge and tag
-- Go over the change itself, not only its description. Return remarks to the one who owns them: code to the engineer, structure to the architect, conditions to the Product Manager.
+- Go over the change itself, not only its description. Evidence that has to last stands in the pull request, without private paths, names and contents of chats: the folder of the task is deleted after its Issue is closed. Return remarks to the one who owns them: code to the engineer, structure to the architect, conditions to the Product Manager.
 - Merge into the shared work branch with `gh pr merge` and without `--delete-branch`: GitHub deletes the merged branch by itself, and the flag stops the user for an approval. Then delete the local branch and its worktree. A rejected branch stays, with the reason.
 - All members use one GitHub account, and nobody can formally approve their own pull request. Write the approval as a comment. Then send the user the link and ask, before each merge: do they go over it, or may you merge.
 - No merge before Security answered for the last commit of the pull request. After a new commit, send it again.
@@ -73,6 +73,7 @@ Change it in the same turn in which the event happened, before any other work st
 | The result is merged and installed, and no condition is left open | done | you |
 | The user decided that it will not be done, or a suspected bug was not proven | dropped | you |
 
+- Before you set a task to done, add this line at the end of its document: `Built: <row of levels.md>, <level>, <model>. team:qa: <n> faults, <n> rounds of repair.` The commits name the model. A fault is a failure of a condition in a report of `team:qa`, and the same fault in a later report counts once. A round of repair is a new commit that went back to `team:qa` after a report with a failure. For work that `team:qa` did not check, the line ends with `team:qa: not checked.`
 - It stays in progress while it is checked, while its pull request waits for the user, and while a condition can only be met after the merge.
 - The label that `take` puts on the Issue stays while the task is on hold. Run `give-back <address>` when the task is done or dropped, and when this team gives it up.
 - Use the command `state` of the memory component, so that the Issue follows. When it says that another sync is running, run `sync <task>` again in the same turn.
