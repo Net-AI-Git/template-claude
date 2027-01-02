@@ -59,7 +59,7 @@ From then on, the end of every turn takes what the others pushed and pushes what
 - **Only a private repository.** GitHub is asked at the end of every turn, before anything is taken and again right before a push. When the repository became public, nothing more goes in either direction, and one line says so.
 - **Passwords and keys:** every changed file and its name are searched before the push. One with a hit stays here, and the rest goes up. The search knows the usual forms, such as `password: ...`, `DB_PASS=...`, a row of a table, and the keys that a service begins in a fixed way. When in doubt, a file stays here. It does not find a password in a sentence, a password below the heading of a table, one on the line after its name when it has no digit, a random string without a name beside it, one after the bare word `pass:` or after a dash, one in a less usual command, or anything inside a compressed file or base64. A file name is searched only for keys, not for passwords.
 - **One repository for one project.** One that holds something else is refused, and so is the repository of the project itself. A copy of the project does not push until it has a repository of its own. After a project was moved, run the command again.
-- **Records from before 0.6.5** do not say which team wrote them. `share` adds the line `team:` to each, once. Run it once after the update. Nothing else in them changes.
+- **Records from before 0.6.5** do not say which team wrote them. `share` adds the line `team:` to each, once. Run it once after the update. Nothing else in them changes. One that the repository has already, under the same name, gets the team that it has there.
 - **What is not there** is said once to the chat whose turn ended, and at the start of every chat until it is settled. Without a network the work goes on, and the next turn with a network brings all of it.
 
 ### A second computer
@@ -67,13 +67,14 @@ Each computer is a team with a name of its own, and its folder is `_team/teams/<
 
 1. Install the same version of this component on every computer, and make a copy of each `_team/` outside the project.
 2. On the computer that is connected already, run `bash .claude/skills/memory/bin/mem share` once. It writes the team into the records from before 0.6.5, and the others take no record without it.
-3. On every computer, `_team/format.json` has to name the same repository of the tasks. When it does not, name it: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. This is how the component knows that it is the same project, so the project folder may have another name there.
+3. On every computer, `_team/format.json` has to name the same repository of the tasks. When it does not, name it: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. This is how the component knows that it is the same project, so the project folder may have another name there. The name of the private repository has to end with `-team-memory`.
 4. On the new computer: `bash .claude/skills/memory/bin/mem share <the same address>`.
 
 - **Every file has one team that writes it.** A computer pushes its own records and its own folder, and nothing else. What you change in the folder of another team is lost with the next change that comes from there.
 - **What is taken:** the records of the others, and the `.md` files in their folders. A record is taken only when it has the form that this component gives it. Anything else stays on GitHub, and one line says so. One file that cannot be taken keeps nothing else away.
 - **A record that is here is never changed by another computer, and none is deleted on GitHub.** One that you delete here stays there and on the other computers.
-- **Two settings are shared:** `record_language`, which is one word, and `tasks_repository`. When two computers change the same one, the value on GitHub stays. Every change that comes from another computer is said in one line.
+- **The language of the records is shared:** `record_language`, one word. When two computers change it, the value on GitHub stays. A change that comes from another computer is said in one line.
+- **The repository of the tasks needs one command on each computer,** because the tasks are published there. When another computer named a new one, one line says so and brings the command.
 - When two computers push at the same moment, the slower one tries again, and when that is not enough, its next turn does it.
 
 **Get it back** when the folder of a team is lost: clone the repository into the project folder as `_team`. When the team had a name of its own, write it into `_team/here.txt`. Then run the command above.

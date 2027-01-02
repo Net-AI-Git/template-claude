@@ -233,8 +233,8 @@ def records(memory: Path, kind: str) -> list:
     return [parse(path) for path in sorted((memory / KINDS[kind]).glob("*.md")) if path.is_file()]
 
 
-def is_linked(record: dict, links: list) -> bool:
-    return any(link == record.get("id") or record.get("id", "").endswith(f"-{link}") for link in links)
+def is_linked(record: dict, links: "set | list") -> bool:
+    return record.get("id") in links or record.get("id", "").rpartition("-")[2] in links
 
 
 def links_of(record: dict, kind: str) -> list:
@@ -245,7 +245,7 @@ def active(memory: Path, kind: str) -> list:
     """A record replaces or closes only one of its own team, so that nobody can hide what another team decided or left open."""
     found, own, links = records(memory, kind), own_team(memory.parent), {}
     for record in found:
-        links.setdefault(team_of(record, own), []).extend(links_of(record, kind))
+        links.setdefault(team_of(record, own), set()).update(links_of(record, kind))
     return [record for record in found if not is_linked(record, links[team_of(record, own)]) and not is_closing_note(record)]
 
 
@@ -277,17 +277,20 @@ def in_brackets(*parts: str) -> str:
     return f" ({', '.join(filter(None, parts))})" if any(parts) else ""
 
 
-def add_team(root: Path) -> int:
-    """Once, before the records meet those of another team. Nothing else in them changes, also not their line ends. Only `push_memory` calls it, because two at the same time would write two lines."""
-    memory, count = memory_folder(root), 0
+def add_team(root: Path, there: dict) -> None:
+    """Once, before the records meet those of another team. One that is in the repository already is of the team that it is of `there`, also when this computer has an old copy.
+    Nothing else in them changes, also not their line ends. Only `push_memory` uses it, because two at the same time would write two lines."""
+    memory, count = memory_folder(root), {}
     for kind, folder in KINDS.items():
         for record in records(memory, kind):
             path = record["path"]
             if record.get("id") and "team" not in record and path.resolve() == memory.resolve() / folder / path.name:  # a link can lead to the record of another project
+                team = there.get(f"{folder}/{path.name}", own_team(root))
                 text = path.read_bytes().decode("utf-8", "surrogateescape")
-                replace_file(path, re.sub(r"^(id:.*?)(\r?\n)", lambda line: f"{line[0]}team: {own_team(root)}{line[2]}", text, count=1, flags=re.MULTILINE))
-                count += 1
-    return count
+                replace_file(path, re.sub(r"^(id:.*?)(\r?\n)", lambda line: f"{line[0]}team: {team}{line[2]}", text, count=1, flags=re.MULTILINE))
+                count[team] = count.get(team, 0) + 1
+    for team, number in count.items():
+        print(f"{number} records from before have the line `team: {team}` now")
 
 
 def new_record(root: Path, options: "argparse.Namespace", body: str) -> Path:
@@ -735,9 +738,7 @@ def push_memory(root: Path, adds_team: bool = False) -> "list | None":
         if not is_shared(root):  # `move --back` took the folder away meanwhile
             return []
     try:
-        if adds_team and (count := add_team(root)):
-            print(f"{count} records from before have the line `team: {own_team(root)}` now")
-        lines = load("share").send(root / NEW_FOLDER, own_folder(root).name)
+        lines = load("share").send(root / NEW_FOLDER, own_folder(root).name, (lambda there: add_team(root, there)) if adds_team else None)
         replace_file(not_pushed(root), "".join(f"{line}\n" for line in lines))
         return lines
     finally:
@@ -961,14 +962,14 @@ def command_sync(root: Path, options: "argparse.Namespace") -> None:
 
 
 def command_repository(root: Path, options: "argparse.Namespace") -> None:
-    """The name stands in the settings of the memory, which every team of the project shares. It is published nowhere else."""
+    """The name stands in the settings of the memory. Another computer does not take it by itself, because the tasks are published there."""
     memory, issues = require_memory(root, may_create=True), github()
     try:
         address = issues.repository_of(root, options.address)["url"]
     except issues.GitHubError as error:
         raise MemError(f"{error}. Nothing was changed")
     replace_file(memory / "format.json", json.dumps({**read_format(memory), "tasks_repository": address}, indent=2, ensure_ascii=False) + "\n")
-    print(f"The tasks of this project are in {address}. The next sync goes there" + (", and the other computers get the name from the private repository" if is_shared(root) else ""))
+    print(f"The tasks of this project are in {address}. The next sync goes there" + (". Run the same command on every other computer of the project" if is_shared(root) else ""))
 
 
 def command_share(root: Path, options: "argparse.Namespace") -> None:

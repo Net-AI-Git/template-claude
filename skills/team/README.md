@@ -25,7 +25,7 @@ Teams on several computers can share the Issues of one repository. Give each tea
 ## The roles
 Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, GT, Product Manager, Project Manager, Simplifier, Security, Task Manager. Another member of a role gets a number, such as `AI Engineer 2`.
 
-Some jobs have no chat. Team Lead starts an agent for each piece of work: `team:qa` checks a result, `team:customer` looks at it as the person who receives it, and `memory:docs` tidies the memory. A team from before version 0.3.23 still has chats for these three. They get no work any more, and you can close them. `team:context-engineer` measures what each chat and agent holds in its context, in the regular round and when Team Lead calls it, and proposes what to take out or add.
+Some jobs have no chat. Team Lead starts an agent for each piece of work: `team:qa` checks a result, `team:customer` looks at it as the person who receives it, and `memory:docs` tidies the memory. A team from before version 0.3.23 still has chats for these three. They get no work any more, and you can close them. `team:reader` reads a document as the person it is written for and says what is not clear, and the member who wrote the document starts it. `team:context-engineer` measures what each chat and agent holds in its context, in the regular round and when Team Lead calls it, and proposes what to take out or add.
 
 Task Manager is the chat where you enter tasks, update them, set their order and ask where they stand. It starts no work: approve a task in the chat of Team Lead.
 
@@ -59,7 +59,7 @@ The component never changes permissions. Without a rule in the project's setting
 | Place | Content |
 |---|---|
 | `roles/` | One text for each role, and one for everybody |
-| `agents/` | `team:qa` and `team:customer`, which start every check from nothing, and `team:harness-review`, `team:context-engineer` and `team:cleaner`, steps of the regular round |
+| `agents/` | `team:qa`, `team:customer` and `team:reader`, which start every piece of work from nothing, and `team:harness-review`, `team:context-engineer` and `team:cleaner`, steps of the regular round |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, `clock.js` looks once a minute at what is due, `level.js` is the part about the level of thinking, and `claude plugin test <this folder>` checks all three |
 | `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
