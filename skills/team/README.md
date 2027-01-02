@@ -55,7 +55,7 @@ Everything else stays, and so does everything when GitHub does not answer. The r
 | Every message to a member comes with a reminder of the language of the chats | Files and records are in English, or in the language that `record_language` in `_team/format.json` names |
 | A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level and a model in every brief, and a member moves one step by itself |
 
-The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text. With `"Bash(gh pr merge *)"` in `permissions.ask` of `.claude/settings.json`, Claude Code asks you before each such command, also in auto mode. That holds for every branch, so it holds up Team Lead at night. It does not cover a push.
+The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text. With `"Bash(gh pr merge *)"` in `permissions.ask` of `.claude/settings.json`, Claude Code asks you before each such command, also in auto mode. It asks for every branch, which holds up Team Lead at night. It does not cover a push.
 
 ## What is where
 | Place | Content |
@@ -81,7 +81,7 @@ Delete this folder, and `_team/teams/<team>/team/`, where `<team>` is the word i
 - A permission prompt at night still holds up the chat that it is in.
 - A step of the regular round that gets stuck holds up the ones after it. When the window is closed during a round, the rest of it does not run before the next one.
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
-- That members do not follow such a Stop hook needs Claude Code 2.1.287 or newer, and does not work on an account of an organization. That means: you are logged in with a Team or Enterprise plan, or the computer has managed settings or a `managed-mcp.json`. There Claude Code skips this part of a component that a user installed. A member is then sent to the question window, is refused there, and loses a turn. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
+- That members do not follow such a hook needs Claude Code 2.1.287 or newer, and does not work on an account of an organization. That means: you are logged in with a Team or Enterprise plan, or the computer has managed settings or a `managed-mcp.json`. There Claude Code skips this part of a component that a user installed. A member is then sent to the question window, is refused there, and loses a turn. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
 - The levels of thinking need Claude Code 2.1.299 or newer, and they do not work on an account of an organization, for the same reason. A chat then keeps the level that Claude Code gave it.
 - No tool changes the model of a chat. When a brief names another model, the member gives the work to an agent on that model.
 - In every chat with a role, also the one of Team Lead, the level of thinking that you pick by hand, such as with `/effort`, has no effect. Tell the chat which level you want.
