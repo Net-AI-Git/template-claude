@@ -6,7 +6,7 @@ A team of permanent chats for one project. Each chat has one role, and Team Lead
 1. Copy this whole folder and the `memory` folder to `.claude/skills/` in the other project.
 2. Open the project and approve the trust question if it appears. Then open a **new** chat.
 3. Write as its first message: `Team role: Team Lead`, and in the next line, in your own language, that it should set up the team. Every chat will write to you in that language.
-4. Team Lead opens the others as tabs, one after the other, in about five minutes. Stay in this window meanwhile, because the tabs open in the window that was used last. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
+4. Team Lead opens the others as tabs, one after the other, in about five minutes. Stay in this window meanwhile, because the tabs open in the window that was used last. On Windows, when another project is open too, the window of this one comes to the front by itself before each tab. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
 5. To see them as one group: in the session list, hold Ctrl (Cmd on a Mac) and click each of them, right-click, and choose the new group. Once is enough.
 
 From then on, talk to Team Lead. Tell it at the start which branch is the shared work branch, such as `develop` and not the main branch, and where merged work is installed: no setting names them. You can enter any other chat and talk to it too.
