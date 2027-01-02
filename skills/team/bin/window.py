@@ -12,20 +12,13 @@ PAUSE = 0.1
 
 def code_windows() -> dict:
     """The handle and the title of every window of VS Code, the one in front first."""
-    user32, kernel32, found = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32"), {}
-    kernel32.OpenProcess.restype = wintypes.HANDLE
+    user32, found = ctypes.WinDLL("user32"), {}
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def take(window, _):
-        title, program = ctypes.create_unicode_buffer(1000), ctypes.create_unicode_buffer(1000)
-        number, size = wintypes.DWORD(), wintypes.DWORD(1000)
-        if user32.IsWindowVisible(wintypes.HWND(window)) and user32.GetWindowTextW(wintypes.HWND(window), title, 1000):
-            user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(number))
-            process = wintypes.HANDLE(kernel32.OpenProcess(0x1000, False, number))  # may ask for its name, and nothing else
-            kernel32.QueryFullProcessImageNameW(process, 0, program, ctypes.byref(size))
-            kernel32.CloseHandle(process)
-            if program.value.lower().endswith("\\code.exe"):
-                found[window] = title.value
+        title = ctypes.create_unicode_buffer(1000)
+        if user32.IsWindowVisible(wintypes.HWND(window)) and user32.GetWindowTextW(wintypes.HWND(window), title, 1000) and title.value.endswith("Visual Studio Code"):
+            found[window] = title.value
         return True
     user32.EnumWindows(take, 0)
     return found
@@ -49,23 +42,17 @@ def own_windows(windows: dict, project: str) -> list:
     return [window for window, title in windows.items() if f" - {project} - ".casefold() in f" - {title} - ".casefold()]
 
 
-def is_link_safe(project: str) -> bool:
-    """With one window there is nothing to mix up. With more, the one of this project has to stay in front for a moment."""
-    until = time.monotonic() + SETTLE
-    while len(windows := code_windows()) > 1:
-        if front_window() not in own_windows(windows, project):
-            return False
-        if time.monotonic() >= until:
-            return True
-        time.sleep(PAUSE)
-    return True
-
-
 def waits_for_window(project: str, seconds: float) -> bool:
-    until = time.monotonic() + seconds
-    while not is_link_safe(project):
-        if time.monotonic() >= until:
-            return False
+    """With one window there is nothing to mix up. With more, the one of this project has to stay in front for a moment."""
+    end, settled = time.monotonic() + seconds, time.monotonic() + SETTLE
+    while len(windows := code_windows()) > 1:
+        now = time.monotonic()
+        if front_window() not in own_windows(windows, project):
+            if now >= end:
+                return False
+            settled = now + SETTLE
+        elif now >= settled:
+            return True
         time.sleep(PAUSE)
     return True
 

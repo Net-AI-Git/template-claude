@@ -459,16 +459,16 @@ def command_open(root: Path, asked: list) -> int:
             print(f"{name}: {not_ready(root, name, session) or 'created'}", flush=True)
     joined = {member["name"]: {**member, "project": Path(project_folder(root)).name} for member in members(root)}
     waiting = [name for name in names if name in joined]
-    stopped = ""
     try:
         while waiting and room.is_left() and show_chat(joined[waiting[0]]):
             name = waiting.pop(0)
             problem = not_ready(root, name, joined[name]["chat"])
             failed += bool(problem)
             print(f"{name}: {problem or 'up'}", flush=True)
+        stopped = room.full
     except TimeoutError as error:
         stopped = str(error)
-    if stopped := stopped or room.full:
+    if stopped:
         print(f"{stopped} So nothing more was opened. Still to open: {', '.join([*waiting, *left])}")
     elif waiting:
         print(f"{waiting[0]}: the tab gave no sign that its chat started, so the rest was not opened. Either it was up already, or another window is in front, "
