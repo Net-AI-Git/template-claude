@@ -37,7 +37,7 @@ The folder was named `_memory/` before. After the update everything goes on ther
 ## What is where
 | Place | Content | Written by |
 |---|---|---|
-| `_team/decisions`, `changes`, `handoffs` | One file per record, never edited. `team:` in the header is the team that wrote it | Chats, with the `memory:record` skill |
+| `_team/decisions`, `changes`, `handoffs` | One file per record, never edited. `team:` in the header is the team that wrote it, and only that team replaces or closes it | Chats, with the `memory:record` skill |
 | `_team/teams/<team>/auto` | Claude's built-in memory | Claude |
 | `_team/teams/<team>/local` | Last state of each chat, compaction summaries, reports of subagents | Automatic |
 | `_team/here.txt` | The team of this computer, which is the name of its folder in `teams/`. A project that starts without a name gets the operating system: `linux`, `windows` or `mac`. It stays, also when the team gets another name later | Created once |

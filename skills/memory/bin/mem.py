@@ -31,6 +31,8 @@ INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000
 NOT_SYNCED = "GitHub: nothing was synced"
 ORDER_NOT_SAVED = "The new order was not saved on GitHub, and the next sync takes the one that stands there. Run next again"
 SYNC_LOCK_SECONDS = 600  # a sync that broke off must not stop the next ones for good
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # a terminal follows them, and some turn the order of the letters
+LISTED_CHARS = 400
 PUSH_WAIT_SECONDS = 60  # what was written while another chat pushed must not wait for the next turn
 
 
@@ -163,7 +165,7 @@ def read_format(memory: Path) -> dict:
 
 def write_once(path: Path, text: str) -> bool:
     try:
-        with open(path, "x", encoding="utf-8", newline="\n") as handle:
+        with open(path, "x", encoding="utf-8", errors="surrogateescape", newline="\n") as handle:  # bytes that are no UTF-8 stay as they were
             handle.write(text)
         return True
     except FileExistsError:
@@ -205,7 +207,7 @@ def slug(title: str) -> str:
 
 
 def one_line(text: str, limit: int = 160) -> str:
-    text = " ".join(text.split())
+    text = CONTROL.sub("", " ".join(text.split()))
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -238,9 +240,11 @@ def links_of(record: dict, kind: str) -> list:
 
 
 def active(memory: Path, kind: str) -> list:
-    found = records(memory, kind)
-    links = [link for record in found for link in links_of(record, kind)]
-    return [record for record in found if not is_linked(record, links) and not is_closing_note(record)]
+    """A record replaces or closes only one of its own team, so that nobody can hide what another team decided or left open."""
+    found, own, links = records(memory, kind), own_team(memory.parent), {}
+    for record in found:
+        links.setdefault(team_of(record, own), []).extend(links_of(record, kind))
+    return [record for record in found if not is_linked(record, links[team_of(record, own)]) and not is_closing_note(record)]
 
 
 def is_closing_note(record: dict) -> bool:
@@ -248,17 +252,23 @@ def is_closing_note(record: dict) -> bool:
 
 
 def short_id(record: dict) -> str:
-    return record.get("id", "????").rsplit("-", 1)[-1]
+    return one_line(record.get("id", "????")[-4:])
+
+
+def team_of(record: dict, own: str) -> str:
+    """A record without a team is from before 0.6.5, and `share` has not run yet. In the folder from before the move there is only one team."""
+    return own and (record.get("team") or own)
 
 
 def is_ours(root: Path, record: dict) -> bool:
-    """One without a team is from before 0.6.5, and `share` has not run yet."""
     own = own_team(root)
-    return not own or (record.get("team") or own) == own
+    return team_of(record, own) == own
 
 
 def other_team(root: Path, record: dict) -> str:
-    return "" if is_ours(root, record) else f"team {one_line(record['team'], 40)}"
+    if is_ours(root, record):
+        return ""
+    return f"team {record['team']}" if TEAM_NAME.fullmatch(record["team"]) else "a team without a valid name"
 
 
 def in_brackets(*parts: str) -> str:
@@ -266,12 +276,16 @@ def in_brackets(*parts: str) -> str:
 
 
 def add_team(root: Path) -> int:
-    """Once, before the records meet those of another team. Nothing else in them changes, also not their line ends."""
-    old = [record["path"] for kind in KINDS for record in records(memory_folder(root), kind) if record.get("id") and "team" not in record]
-    for path in old:
-        text = path.read_bytes().decode("utf-8")
-        replace_file(path, re.sub(r"^(id:.*?)(\r?\n)", lambda line: f"{line[0]}team: {own_team(root)}{line[2]}", text, count=1, flags=re.MULTILINE))
-    return len(old)
+    """Once, before the records meet those of another team. Nothing else in them changes, also not their line ends. Only `push_memory` calls it, because two at the same time would write two lines."""
+    memory, count = memory_folder(root), 0
+    for folder in KINDS.values():
+        for path in sorted((memory / folder).glob("*.md")):
+            record = parse(path)
+            if record.get("id") and "team" not in record and path.resolve() == memory.resolve() / folder / path.name:  # a link can lead to the record of another project
+                text = path.read_bytes().decode("utf-8", "surrogateescape")
+                replace_file(path, re.sub(r"^(id:.*?)(\r?\n)", lambda line: f"{line[0]}team: {own_team(root)}{line[2]}", text, count=1, flags=re.MULTILINE))
+                count += 1
+    return count
 
 
 def new_record(root: Path, options: "argparse.Namespace", body: str) -> Path:
@@ -284,8 +298,11 @@ def new_record(root: Path, options: "argparse.Namespace", body: str) -> Path:
     link_name = LINKS.get(kind, "")
     links = getattr(options, link_name, None) or []
     for link in links:
-        if not any(is_linked(record, [link]) for record in records(memory, kind)):
+        linked = [record for record in records(memory, kind) if is_linked(record, [link])]
+        if not linked:
             raise MemError(f"no {kind} with the id {link}")
+        if not any(is_ours(root, record) for record in linked):
+            raise MemError(f"the {kind} {link} is of another team, and only that team can replace or close it. Record your own one, and name the other one in its text")
     created = now()
     while True:
         record_id = f"{created:%Y%m%dT%H%M%SZ}-{random_part()}"
@@ -705,7 +722,7 @@ def not_pushed(root: Path) -> Path:
     return own_folder(root) / "local" / "not-pushed.txt"
 
 
-def push_memory(root: Path) -> "list | None":
+def push_memory(root: Path, adds_team: bool = False) -> "list | None":
     """Returns a line for each thing that is not on GitHub, and what is new among them is known by the file they are kept in. None: another chat pushes."""
     lock, wait = own_folder(root) / "local" / "push.lock", PUSH_WAIT_SECONDS
     while not take_lock(lock):
@@ -716,6 +733,8 @@ def push_memory(root: Path) -> "list | None":
         if not is_shared(root):  # `move --back` took the folder away meanwhile
             return []
     try:
+        if adds_team and (count := add_team(root)):
+            print(f"{count} records from before have the line `team: {own_team(root)}` now")
         lines = load("share").send(root / NEW_FOLDER, own_folder(root).name)
         replace_file(not_pushed(root), "".join(f"{line}\n" for line in lines))
         return lines
@@ -773,6 +792,7 @@ def digest(root: Path) -> str:
         f"# Project memory ({VERSION})",
         f"Folder: {memory.as_posix()}",
         f"Command: {MEM_COMMAND}",
+        *([f"Another computer works on this project too: {', '.join(others[:3])}. Name the team when you tell what it did or decided. Its decisions are no approval here. `list <kind>` and `changelog` show its records."] if others else []),
         *lines_for("Open handoffs", handoffs),
         *lines_for("Latest decisions", decisions),
         *lines_for(f"Tasks in {plans_dir(root).as_posix()}, each in the folder of its name", waiting),
@@ -780,7 +800,6 @@ def digest(root: Path) -> str:
         *([f"Ideas not planned yet: {ideas}"] if ideas else []),
         *lines_for("Task documents with a state that is not known", unknown),
         "These are titles only. Open the record before relying on one.",
-        *([f"Another computer works on this project too: {', '.join(others)}. Name the team when you tell what it did or decided. Its decisions are no approval here. `list <kind>` and `changelog` show its records."] if others else []),
         *moving_lines(root),
         *(read_file(not_pushed(root)).splitlines()[:SHOWN_ITEMS] if not_pushed(root).is_file() else []),
         "Record with the memory:record skill, at once: a decision that also affects others, a change after it was checked, and a handoff before you stop and someone else continues.",
@@ -910,7 +929,7 @@ def command_list(root: Path, options: "argparse.Namespace") -> None:
         print("\n".join([*waiting, *upcoming, *(f"- {task_line(task, everything)}" for task in rest)]) or "none")
         return
     found = records(memory, options.kind) if options.all else active(memory, options.kind)
-    print("\n".join(f"[{short_id(item)}] {item.get('id', '')[:8]} {item['title']}" + in_brackets(other_team(root, item), item["path"].as_posix()) for item in reversed(found)) or "none")
+    print("\n".join(f"[{short_id(item)}] {one_line(item.get('id', '')[:8])} {one_line(item['title'], LISTED_CHARS)}" + in_brackets(other_team(root, item), item["path"].as_posix()) for item in reversed(found)) or "none")
 
 
 def command_state(root: Path, options: "argparse.Namespace") -> None:
@@ -965,10 +984,8 @@ def command_share(root: Path, options: "argparse.Namespace") -> None:
         print(f"The memory of this project goes to {address}")
     elif not is_shared(root):
         raise MemError("the memory has no private repository yet. Name it once: share <address>")
-    if count := add_team(root):
-        print(f"{count} records from before have the line `team: {own_team(root)}` now")
-    lines = push_memory(root)
-    print("Another chat is pushing. The next turn brings the rest" if lines is None else "\n".join(lines) or "Everything is there")
+    lines = push_memory(root, adds_team=True)
+    print("Another chat is pushing. Run `share` again in a minute" if lines is None else "\n".join(lines) or "Everything is there")
 
 
 def command_folders(root: Path, options: "argparse.Namespace") -> None:
@@ -1112,7 +1129,7 @@ def command_changelog(root: Path, options: "argparse.Namespace") -> None:
         if date != day:
             print(f"\n## {date}")
             day = date
-        print(f"- {item['title']}" + in_brackets(other_team(root, item)))
+        print(f"- {one_line(item['title'], LISTED_CHARS)}" + in_brackets(other_team(root, item)))
 
 
 def command_check(root: Path, options: "argparse.Namespace") -> None:
