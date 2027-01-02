@@ -37,7 +37,7 @@ The folder was named `_memory/` before. After the update everything goes on ther
 ## What is where
 | Place | Content | Written by |
 |---|---|---|
-| `_team/decisions`, `changes`, `handoffs` | One file per record, never edited | Chats, with the `memory:record` skill |
+| `_team/decisions`, `changes`, `handoffs` | One file per record, never edited. `team:` in the header is the team that wrote it | Chats, with the `memory:record` skill |
 | `_team/teams/<team>/auto` | Claude's built-in memory | Claude |
 | `_team/teams/<team>/local` | Last state of each chat, compaction summaries, reports of subagents | Automatic |
 | `_team/here.txt` | The team of this computer, which is the name of its folder in `teams/`. A project that starts without a name gets the operating system: `linux`, `windows` or `mac`. It stays, also when the team gets another name later | Created once |
@@ -59,6 +59,7 @@ From then on, the end of every turn pushes what changed, in the background. `sha
 - **Only a private repository.** GitHub is asked at the end of every turn, right before the push. When the repository became public, nothing more is pushed, and one line says so.
 - **Passwords and keys:** every changed file and its name are searched before the push. One with a hit stays here, and the rest goes up. The search knows the usual forms, such as `password: ...`, `DB_PASS=...`, a row of a table, and the keys that a service begins in a fixed way. When in doubt, a file stays here. It does not find a password in a sentence, a password below the heading of a table, one on the line after its name when it has no digit, a random string without a name beside it, one after the bare word `pass:` or after a dash, one in a less usual command, or anything inside a compressed file or base64. A file name is searched only for keys, not for passwords.
 - **One repository for one project.** One that holds something else is refused, and so is the repository of the project itself. A copy of the project does not push until it has a repository of its own. After a project was moved, run the command again.
+- **Records from before 0.6.5** do not say which team wrote them. `share` adds the line `team:` to each, once. Run it once after the update. Nothing else in them changes.
 - **What is not there** is said once to the chat whose turn ended, and at the start of every chat until it is settled. Without a network the work goes on, and the next turn with a network brings all of it.
 - Only one computer. What another one pushed is not read, and nothing is pushed over it.
 

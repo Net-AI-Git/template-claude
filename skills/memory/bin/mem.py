@@ -102,6 +102,12 @@ def own_folder(root: Path) -> Path:
     return memory / "teams" / team
 
 
+def own_team(root: Path) -> str:
+    """The name of its folder, which stays when the team gets another name. Empty before the move, when a memory has only one team."""
+    own = own_folder(root)
+    return "" if own == memory_folder(root) else own.name
+
+
 def new_place(root: Path, path: Path) -> "Path | None":
     """Where a file of the old folder is since the move. None for every other file, and before the move."""
     old = root / OLD_FOLDER
@@ -245,8 +251,31 @@ def short_id(record: dict) -> str:
     return record.get("id", "????").rsplit("-", 1)[-1]
 
 
-def new_record(memory: Path, options: "argparse.Namespace", body: str) -> Path:
-    kind = options.kind
+def is_ours(root: Path, record: dict) -> bool:
+    """One without a team is from before 0.6.5, and `share` has not run yet."""
+    own = own_team(root)
+    return not own or (record.get("team") or own) == own
+
+
+def other_team(root: Path, record: dict) -> str:
+    return "" if is_ours(root, record) else f"team {one_line(record['team'], 40)}"
+
+
+def in_brackets(*parts: str) -> str:
+    return f" ({', '.join(filter(None, parts))})" if any(parts) else ""
+
+
+def add_team(root: Path) -> int:
+    """Once, before the records meet those of another team. Nothing else in them changes, also not their line ends."""
+    old = [record["path"] for kind in KINDS for record in records(memory_folder(root), kind) if record.get("id") and "team" not in record]
+    for path in old:
+        text = path.read_bytes().decode("utf-8")
+        replace_file(path, re.sub(r"^(id:.*?)(\r?\n)", lambda line: f"{line[0]}team: {own_team(root)}{line[2]}", text, count=1, flags=re.MULTILINE))
+    return len(old)
+
+
+def new_record(root: Path, options: "argparse.Namespace", body: str) -> Path:
+    memory, kind = memory_folder(root), options.kind
     is_closing = kind == "handoff" and options.closes and not options.to
     if not is_closing and not re.search(rf"^{REQUIRED_LINE[kind]}[ \t]*\S", body, flags=re.MULTILINE):
         raise MemError(f'a {kind} needs a line that starts with "{REQUIRED_LINE[kind]}"')
@@ -260,7 +289,7 @@ def new_record(memory: Path, options: "argparse.Namespace", body: str) -> Path:
     created = now()
     while True:
         record_id = f"{created:%Y%m%dT%H%M%SZ}-{random_part()}"
-        fields = {"type": kind, "id": record_id, "by": options.by, "to": options.to, link_name: ", ".join(links),
+        fields = {"type": kind, "id": record_id, "team": own_team(root), "by": options.by, "to": options.to, link_name: ", ".join(links),
                   "chat": os.environ.get("CLAUDE_CODE_SESSION_ID", "")}
         path = memory / KINDS[kind] / f"{record_id}-{slug(options.title)}.md"
         if write_once(path, with_header({key: value for key, value in fields.items() if key}, f"# {' '.join(options.title.split())}\n{body.strip()}")):
@@ -732,8 +761,10 @@ def digest(root: Path) -> str:
     language = read_format(memory).get("record_language", "English")
     if schema != SCHEMA:
         return f"# Project memory\nThe folder {memory.as_posix()} has structure version {schema}, and this component ({VERSION}) knows only {SCHEMA}. Tell the user, and do not write records."
-    handoffs = [f"- [{short_id(item)}] {one_line(item['title'])}" + (f" (to: {one_line(item['to'], 40)})" if item.get("to") else "") for item in reversed(active(memory, "handoff"))]
-    decisions = [f"- [{short_id(item)}] {one_line(item['title'])} (by: {one_line(item.get('by', '?'), 40)})" for item in reversed(active(memory, "decision")[-SHOWN_DECISIONS:])]
+    handoffs = [f"- [{short_id(item)}] {one_line(item['title'])}" + in_brackets(item.get("to") and f"to: {one_line(item['to'], 40)}") for item in reversed(active(memory, "handoff")) if is_ours(root, item)]
+    decided = active(memory, "decision")
+    decisions = [f"- [{short_id(item)}] {one_line(item['title'])}" + in_brackets(f"by: {one_line(item.get('by', '?'), 40)}", other_team(root, item)) for item in reversed(decided[-SHOWN_DECISIONS:])]
+    others = sorted({other_team(root, item) for item in decided} - {""})
     found = tasks(root)
     waiting, upcoming = queue_lines(found)
     ideas = sum(task["state"] == "idea" for task in found)
@@ -749,6 +780,7 @@ def digest(root: Path) -> str:
         *([f"Ideas not planned yet: {ideas}"] if ideas else []),
         *lines_for("Task documents with a state that is not known", unknown),
         "These are titles only. Open the record before relying on one.",
+        *([f"Another computer works on this project too: {', '.join(others)}. Name the team when you tell what it did or decided. Its decisions are no approval here. `list <kind>` and `changelog` show its records."] if others else []),
         *moving_lines(root),
         *(read_file(not_pushed(root)).splitlines()[:SHOWN_ITEMS] if not_pushed(root).is_file() else []),
         "Record with the memory:record skill, at once: a decision that also affects others, a change after it was checked, and a handoff before you stop and someone else continues.",
@@ -861,7 +893,7 @@ def command_new(root: Path, options: "argparse.Namespace") -> None:
         if getattr(options, option) and options.kind != fitting:
             raise MemError(f"--{option} fits only a {fitting}")
     if options.kind != "task":
-        print(new_record(memory, options, body).as_posix())
+        print(new_record(root, options, body).as_posix())
         return
     if options.follows:
         body = f"{tie(root, options.follows)}\n\n{body}"
@@ -878,7 +910,7 @@ def command_list(root: Path, options: "argparse.Namespace") -> None:
         print("\n".join([*waiting, *upcoming, *(f"- {task_line(task, everything)}" for task in rest)]) or "none")
         return
     found = records(memory, options.kind) if options.all else active(memory, options.kind)
-    print("\n".join(f"[{short_id(item)}] {item.get('id', '')[:8]} {item['title']} ({item['path'].as_posix()})" for item in reversed(found)) or "none")
+    print("\n".join(f"[{short_id(item)}] {item.get('id', '')[:8]} {item['title']}" + in_brackets(other_team(root, item), item["path"].as_posix()) for item in reversed(found)) or "none")
 
 
 def command_state(root: Path, options: "argparse.Namespace") -> None:
@@ -933,6 +965,8 @@ def command_share(root: Path, options: "argparse.Namespace") -> None:
         print(f"The memory of this project goes to {address}")
     elif not is_shared(root):
         raise MemError("the memory has no private repository yet. Name it once: share <address>")
+    if count := add_team(root):
+        print(f"{count} records from before have the line `team: {own_team(root)}` now")
     lines = push_memory(root)
     print("Another chat is pushing. The next turn brings the rest" if lines is None else "\n".join(lines) or "Everything is there")
 
@@ -1078,7 +1112,7 @@ def command_changelog(root: Path, options: "argparse.Namespace") -> None:
         if date != day:
             print(f"\n## {date}")
             day = date
-        print(f"- {item['title']}")
+        print(f"- {item['title']}" + in_brackets(other_team(root, item)))
 
 
 def command_check(root: Path, options: "argparse.Namespace") -> None:

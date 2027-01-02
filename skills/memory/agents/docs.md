@@ -11,7 +11,7 @@ Start with the `check` and `list` commands of the memory component. Your context
 
 What you look for:
 - Two active decisions that contradict each other, or a decision that a later change or the files of today make false.
-- A handoff that is open although its work was finished.
+- A handoff of this team that is open although its work was finished.
 - A record whose title says nothing alone, or that is not in the records' language.
 - Built-in memory in `auto/`: notes that a later decision made false, two notes on one subject, and an index over 200 lines or 25 KB.
 - Task documents whose `state:` does not fit what the records say.
