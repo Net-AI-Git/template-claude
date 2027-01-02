@@ -192,9 +192,9 @@ def from_the_night(root: Path) -> list:
     except ValueError:  # there was none
         last = (morning - timedelta(days=1)).replace(hour=NIGHT_STARTS)
     start, end = (moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ") for moment in (last, morning))
-    questions = [record for record in mem.active(mem.memory_folder(root), "handoff") if record["title"].startswith(SAVED_QUESTION)]
+    questions = [record for record in mem.active(mem.memory_folder(root), "handoff") if record["title"].startswith(SAVED_QUESTION) and mem.is_ours(root, record)]
     decisions = [record for record in mem.active(mem.memory_folder(root), "decision")
-                 if start <= record.get("id", "") < end and record.get("by", "").startswith(LEAD)]
+                 if start <= record.get("id", "") < end and record.get("by", "").startswith(LEAD) and mem.is_ours(root, record)]
     return [*(f"- [{mem.short_id(record)}] {mem.one_line(record['title'])}" for record in questions),
             *(f"- [{mem.short_id(record)}] You decided: {mem.one_line(record['title'])}" for record in decisions)]
 
