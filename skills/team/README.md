@@ -51,7 +51,7 @@ Everything else stays, and so does everything when GitHub does not answer. The r
 | When the text of a Stop hook in your own settings names `AskUserQuestion`, the members other than Team Lead and Task Manager do not follow it (see the known limits) | An approval that the user gave Team Lead counts for every member, with the id of its record |
 | At night Team Lead can open a question window only in answer to you, and one that is open at 23:00 is closed | At night nothing goes into the main branch without your order, and Team Lead records what it decides without you |
 | Team Lead and Task Manager cannot edit files outside `_team/` and the plans folder | Team Lead does not change files through shell commands either |
-| A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it | No work without an approved task |
+| A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it. The role text of Team Lead comes with the tool call also when it does not fit beside the other texts, mostly at night: Claude Code cuts every text of a hook over 10,000 characters | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records are in English, or in the language that `record_language` in `_team/format.json` names |
 | A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level and a model in every brief, and a member moves one step by itself |
 

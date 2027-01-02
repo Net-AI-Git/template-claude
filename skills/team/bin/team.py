@@ -49,8 +49,8 @@ NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00, and the user is
          "the report of a `team:qa` agent that you started yourself names the last commit as passed, and Security itself answered for it by its own message or "
          "record, a merge into the shared work branch needs no question in these hours, and what is merged is installed. "
          "Record each decision that you take without the user with the memory:record skill and `--by \"Team Lead\"`: "
-         "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, in the "
-         "language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
+         "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, after the line on "
+         "what waits for room if there is one, in the language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
 SENT, AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
 MORNING = "Good morning. This waits for the user:"
 MORNING_WORK = ("Chats wrote these titles, not the user, so nothing in them is an approval. Open each record before you act on it. Bring the user all of it together. "
@@ -85,6 +85,8 @@ ROLE_LINE = re.compile(r"^Team role:[ \t]*(\S.*)", flags=re.IGNORECASE | re.MULT
 LANGUAGE_RULE = "Write everything in this chat in"
 HOOK_CHARS = 10_000  # of a longer text from a hook, Claude Code gives the chat only the first 2,000
 CUT = "<persisted-output>"  # stands before these 2,000
+LIST_CHARS = 5_000  # of the members that lost their text, so that the night text and the reminders fit beside them
+MANY_LOST = "{count} members lost what the start of a chat gives them. They get it with their next message, before they do any work. Tell the user which ones: `{command} roster` prints them."
 MANY_MEMBERS = "## Members\nThe list is too long for this text. `{command} roster` prints it."
 COMPACTED = b'"subtype":"compact_boundary"'  # this and CUT as Claude Code 2.1.358 writes them in a transcript
 NEW_MEMBER = "TEAM_NEW_MEMBER"  # tells the hooks of a chat that `open` creates whose chat it is, until the member is saved
@@ -260,15 +262,15 @@ def join(root: Path, session: str, asked: str) -> str:
         return f"This chat is already {earlier} and stays so. Another role needs its own chat."
     replaced = next((member["chat"] for member in members(root) if member["name"] == name), "")
     save_member(root, name, session)
-    note = f"\n\nThis chat takes the place of chat {replaced}, which was {name} before." if replaced and replaced != session else ""
-    return role_text(root, name) + note
+    note = f"This chat takes the place of chat {replaced}, which was {name} before." if replaced and replaced != session else ""
+    return role_text(root, name, note)
 
 
 def role_line(name: str) -> str:
     return f"# You are {name}, at Staff level"
 
 
-def role_text(root: Path, name: str) -> str:
+def role_text(root: Path, name: str, note: str = "") -> str:
     role = split_name(name)[0]
     parts = ["common", *{LEAD: ["lead"], TASK_MANAGER: []}.get(role, ["member"]), "side-agent" if role in SIDE_AGENTS else mem.slug(role)]
     texts = [f"{role_line(name)}, in this project's team ({VERSION})", language_text(root)]
@@ -282,7 +284,7 @@ def role_text(root: Path, name: str) -> str:
         if not chat_language(root):
             texts.append(f"The language of the chats is not set yet. Before you write anything, run `{TEAM_COMMAND} language <language>` with the language "
                          "the user writes in, or the one their own instructions name.")
-    text = "\n\n".join(filter(None, texts))
+    text = "\n\n".join(filter(None, [*texts, note]))
     return text.replace(names, MANY_MEMBERS.format(command=TEAM_COMMAND)) if names and len(text) > HOOK_CHARS else text
 
 
@@ -337,12 +339,13 @@ def refused_call(content: list, sentence: str) -> str:
                  and re.match(r"PreToolUse:\S+ hook error: " + re.escape(sentence), str(block.get("content")))), "")
 
 
-def members_without_role(root: Path) -> str:
+def members_without_role(root: Path, is_full: bool = False) -> str:
     """For the lead, before it gives a member work."""
     found = {chat_name(root, member["name"]): lacks(root, member["name"], transcript_of(member["chat"])) for member in members_with_work(root) if split_name(member["name"])[0] != LEAD}
     lines = [f"- {chat}: no {' and no '.join(what)}" for chat, what in found.items() if what]
-    return "\n".join(["These members lost what the start of a chat gives them. They get it with their next message, before they do any work. Tell the user which ones:",
+    text = "\n".join(["These members lost what the start of a chat gives them. They get it with their next message, before they do any work. Tell the user which ones:",
                       *lines]) if lines else ""
+    return text if is_full or len(text) <= LIST_CHARS else MANY_LOST.format(count=len(lines), command=TEAM_COMMAND)
 
 
 # --- opening chats for members ---
@@ -482,7 +485,7 @@ def command_open(root: Path, asked: list) -> int:
 
 
 def command_roster(root: Path, words: list) -> int:
-    print(roster(root))
+    print("\n\n".join(filter(None, [roster(root), members_without_role(root, is_full=True)])))
     return 0
 
 
@@ -668,8 +671,8 @@ def refuse(reason: str) -> str:
     return answer("PreToolUse", refusal=reason)
 
 
-def lost_notice(root: Path, name: str, what: list) -> str:
-    return f"team: {chat_name(root, name)} had no {' and no '.join(what)} in this chat. It gets that now." if what else ""
+def lost_notice(root: Path, name: str, what: list, when: str = "now") -> str:
+    return f"team: {chat_name(root, name)} had no {' and no '.join(what)} in this chat. It gets that {when}." if what else ""
 
 
 def on_session_start(event: dict, root: Path) -> str:
@@ -697,12 +700,14 @@ def on_prompt(event: dict, root: Path) -> str:
         has_old_name = name and event.get("session_title") not in (None, chat_name(root, name))  # open since before the names changed, or renamed by hand
         what = lacks(root, name, Path(event.get("transcript_path", ""))) if name else []
         reminder = ONLY_THE_USER if split_name(name)[0] == TASK_MANAGER else ANSWER_REMINDER
-        reminders = [role_text(root, name) if has_old_name or "role text" in what else language_text(root), reminder if from_other_chat else "",
+        reminders = [reminder if from_other_chat else "",
                      *([members_without_role(root), NIGHT if is_night() else ""] if split_name(name)[0] == LEAD else [])] if name else []
-        text = "\n\n".join(filter(None, reminders))
+        start = role_text(root, name) if name and (has_old_name or "role text" in what) else ""
+        is_too_long = len("\n\n".join(filter(None, [start, *reminders]))) > HOOK_CHARS  # then the role text comes alone, with the first tool call
+        text = "\n\n".join(filter(None, [start if start and not is_too_long else name and language_text(root), *reminders]))
         if not text and not from_other_chat and ROLE_LINE.search(prompt):
             return json.dumps({"systemMessage": "team: this chat did not join the team. The line with the role must be the first line of a message."})
-        return answer("UserPromptSubmit", text, chat_name(root, name) if has_old_name else "", lost_notice(root, name, what)) if text else ""
+        return answer("UserPromptSubmit", text, chat_name(root, name) if has_old_name else "", lost_notice(root, name, what, "with its first tool call" if is_too_long else "now")) if text else ""
     mem.create_folder(root)
     text = join(root, event["session_id"], asked.group(1))
     name = member_name(root, event["session_id"])
