@@ -13,7 +13,7 @@ Team Lead names the level and the model of the row in every brief, and does not 
 | Write new code or a script from a clear brief, without touching what is in use | medium | Sonnet 5.6 | The brief already holds the decisions | Weak to medium: two tests |
 | Write a document or a summary from a clear brief | medium | Opus 5.6 | The brief already holds the decisions, and how it reads still counts | Weak to medium: one test of documents. Summaries: judgement |
 | Change, fix, install or delete something that is in use | high | Opus 5.6 | What already works has cases that nobody wrote down | Medium. Install and delete: judgement |
-| Check a result, or look for contradictions | high | Opus 5.6 | A fault that is missed here reaches the user | Medium for code. Contradictions: judgement |
+| Check a result, look for contradictions, or read a text as its reader and say what is not clear | high | Opus 5.6 | A fault that is missed here reaches the user | Medium for code. Contradictions: judgement. Reading: weak |
 | Find facts in many sources, or run a trial | high | Opus 5.6 | A search that stops early gives a wrong answer that looks right | Judgement |
 | Decide what others build on: structure, contract, acceptance conditions | high | Opus 5.6 | A wrong choice is repeated in everything built on it | Judgement |
 | Check security, or solve what a try at high did not solve | xhigh | Opus 5.6 | The answer lies in cases that nobody named | Medium for security. The rest: judgement |
@@ -45,7 +45,7 @@ The level and the model of a chat that has no brief. That all of them stay on Op
 | `team:context-engineer` | high | Finds facts in many sources, and runs trials |
 | `rule-reviewer`, on Haiku 5.5 | high | Has to follow the text of a rule strictly |
 
-An agent on a cheaper model does not take the level of the chat that starts it. Name the model and the level together.
+An agent on a cheaper model does not take the level of the chat that starts it. Name both in the parameters of the call, `model` and `effort`. In the text of its prompt they change nothing.
 
 ## The level on another model
 For an agent, and for one step to the next model. The order is Haiku, Sonnet, Opus.
