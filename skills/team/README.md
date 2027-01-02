@@ -59,7 +59,7 @@ The component never changes permissions. Without a rule in the project's setting
 | Place | Content |
 |---|---|
 | `roles/` | One text for each role, and one for everybody |
-| `agents/` | `team:qa` and `team:customer`, which start every check from nothing, `team:reader`, which the writer of a document starts, and `team:harness-review`, `team:context-engineer` and `team:cleaner`, steps of the regular round |
+| `agents/` | `team:qa`, `team:customer` and `team:reader`, which start every piece of work from nothing, and `team:harness-review`, `team:context-engineer` and `team:cleaner`, steps of the regular round |
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, `clock.js` looks once a minute at what is due, `level.js` is the part about the level of thinking, and `claude plugin test <this folder>` checks all three |
 | `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
