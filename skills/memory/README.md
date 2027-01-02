@@ -41,29 +41,43 @@ The folder was named `_memory/` before. After the update everything goes on ther
 | `_team/teams/<team>/auto` | Claude's built-in memory | Claude |
 | `_team/teams/<team>/local` | Last state of each chat, compaction summaries, reports of subagents | Automatic |
 | `_team/here.txt` | The team of this computer, which is the name of its folder in `teams/`. A project that starts without a name gets the operating system: `linux`, `windows` or `mac`. It stays, also when the team gets another name later | Created once |
-| `_team/format.json` | Structure version, and the language of the records | Created once; the language may be changed. Also the repository of the tasks, when it was named |
+| `_team/format.json` | Structure version, and the language of the records, in one word | Created once; the language may be changed. Also the repository of the tasks, when it was named |
 | `plans/<name>/<name>.md` | The document of one task: state, place in the queue, Issue. Everything else about the task sits beside it | Chats, the user, and the sync with GitHub |
 
 `_team/` is kept out of the repository of the project. It can have a private one of its own.
 
 ## Keep it in a private repository
-So that nothing is lost with the computer. Create an empty private repository for this project, named `<project>-team-memory`, where `<project>` is the name of the project folder. The command takes no other name, so that the memory never goes to that of another project. Then once in the project folder:
+So that nothing is lost with the computer, and so that every computer that works on the project knows what the others recorded. Create an empty private repository for this project, named `<project>-team-memory`, where `<project>` is the name of the project folder. The command takes no other name for an empty repository, so that the memory never goes to that of another project. Then once in the project folder:
 
 `bash .claude/skills/memory/bin/mem share https://github.com/owner/<project>-team-memory`
 
 Spaces and other characters that GitHub does not take become one `-`, and a `-` at the start or the end is dropped: the folder `my shop` needs `my-shop-team-memory`, and `shop (1)` needs `shop-1-team-memory`. When the folder name has a letter outside A to Z, such as a Hebrew one, or nothing is left of it, choose the part before `-team-memory` yourself.
 
-From then on, the end of every turn pushes what changed, in the background. `share` without an address does it at once and says what is not there. It needs the `git` and `gh` programs, with `gh` logged in to an account that may write there.
+From then on, the end of every turn takes what the others pushed and pushes what changed here, in the background. `share` without an address does it at once and says what is not there. It needs the `git` and `gh` programs, with `gh` logged in to an account that may write there.
 
-- **Everything in `_team/` goes up** except the last answer of each chat and the files that control a run, such as a lock. Everybody who can read the repository can read the summaries of the chats.
-- **Only a private repository.** GitHub is asked at the end of every turn, right before the push. When the repository became public, nothing more is pushed, and one line says so.
+- **The records of this team and its whole folder go up,** except the last answer of each chat and the files that control a run, such as a lock. Everybody who can read the repository can read the summaries of the chats.
+- **Only a private repository.** GitHub is asked at the end of every turn, before anything is taken and again right before a push. When the repository became public, nothing more goes in either direction, and one line says so.
 - **Passwords and keys:** every changed file and its name are searched before the push. One with a hit stays here, and the rest goes up. The search knows the usual forms, such as `password: ...`, `DB_PASS=...`, a row of a table, and the keys that a service begins in a fixed way. When in doubt, a file stays here. It does not find a password in a sentence, a password below the heading of a table, one on the line after its name when it has no digit, a random string without a name beside it, one after the bare word `pass:` or after a dash, one in a less usual command, or anything inside a compressed file or base64. A file name is searched only for keys, not for passwords.
 - **One repository for one project.** One that holds something else is refused, and so is the repository of the project itself. A copy of the project does not push until it has a repository of its own. After a project was moved, run the command again.
 - **Records from before 0.6.5** do not say which team wrote them. `share` adds the line `team:` to each, once. Run it once after the update. Nothing else in them changes.
 - **What is not there** is said once to the chat whose turn ended, and at the start of every chat until it is settled. Without a network the work goes on, and the next turn with a network brings all of it.
-- Only one computer. What another one pushed is not read, and nothing is pushed over it.
 
-**Get it back** on a new computer: clone the repository into the project folder as `_team`. When the team had a name of its own, write it into `_team/here.txt`. Then run the command above.
+### A second computer
+Each computer is a team with a name of its own, and its folder is `_team/teams/<name>/`. Only a name of a-z, 0-9, `-` and `_` works between computers. Two names that differ only in `-`, `_` or upper and lower case count as the same one, and the second is refused.
+
+1. Install the same version of this component on every computer, and make a copy of each `_team/` outside the project.
+2. On the computer that is connected already, run `bash .claude/skills/memory/bin/mem share` once. It writes the team into the records from before 0.6.5, and the others take no record without it.
+3. On every computer, `_team/format.json` has to name the same repository of the tasks. When it does not, name it: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. This is how the component knows that it is the same project, so the project folder may have another name there.
+4. On the new computer: `bash .claude/skills/memory/bin/mem share <the same address>`.
+
+- **Every file has one team that writes it.** A computer pushes its own records and its own folder, and nothing else. Everything else on GitHub stays as it is.
+- **What is taken:** the records of the others, and the `.md` files in their folders. A record is taken only when it has the form that this component gives it. Anything else stays on GitHub, and one line says so until it is gone there.
+- **A record that is here is never changed by another computer, and none is deleted on GitHub.** One that you delete here stays there and on the other computers.
+- A change that you make in the folder of another team is not pushed, and is lost with the next change that comes from there.
+- **Two settings are shared:** `record_language`, which is one word, and `tasks_repository`. When two computers change the same one, the value on GitHub stays. Every change that comes from another computer is said in one line.
+- When two computers push at the same moment, one of them takes again and pushes again, up to three times. After that the next turn does it.
+
+**Get it back** when the folder of a team is lost: clone the repository into the project folder as `_team`. When the team had a name of its own, write it into `_team/here.txt`. Then run the command above.
 **Stop it:** `git -C _team config --unset memory.address`. The files stay here, and what is on GitHub stays there. The command above starts it again.
 
 ## What it does by itself
@@ -74,7 +88,7 @@ Every task has a folder in `plans/` with its document, `plans/<name>/<name>.md`,
 
 - Another document of the task, such as `design.md`, goes into the same folder and is no task. A document is a task only while it has the name of its folder, so rename both or neither.
 - After an update from a version before 0.4.0, run `bash .claude/skills/memory/bin/mem folders` once, when no chat writes in a task. It moves each document from `plans/<name>.md` into its folder. Old records still name the old path.
-- When the tasks are in another repository, or the project folder is no git repository, name it once on each computer: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. The name is kept in `_team/format.json`, which is not in git.
+- When the tasks are in another repository, or the project folder is no git repository, name it once: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. The name is kept in `_team/format.json`, and goes to the other computers of the project through the private repository.
 - When Issues move to another repository, their documents get the new address and number at the next sync. Create the labels of the states and of the places (`order: 1` up to the last one in use) there **before** the move: GitHub drops a label that the new repository does not have. An Issue without a state comes in as `idea`, and one without a place goes to the end. A finished task keeps its closed Issue in the old repository.
 - `new task` and `state` bring their own task in line. `next` and `bash .claude/skills/memory/bin/mem sync` do it for all tasks, take in Issues that you opened, and name tasks whose pull request (`pr:` in the document) was merged and that are still open.
 - What changed on one side goes to the other. What changed on both is written on neither, and is reported at every sync until it is settled.

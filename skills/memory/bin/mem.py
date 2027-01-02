@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,7 +32,6 @@ INDEX_MAX_LINES, INDEX_MAX_BYTES = 200, 25_000
 NOT_SYNCED = "GitHub: nothing was synced"
 ORDER_NOT_SAVED = "The new order was not saved on GitHub, and the next sync takes the one that stands there. Run next again"
 SYNC_LOCK_SECONDS = 600  # a sync that broke off must not stop the next ones for good
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # a terminal follows them, and some turn the order of the letters
 LISTED_CHARS = 400
 PUSH_WAIT_SECONDS = 60  # what was written while another chat pushed must not wait for the next turn
 
@@ -207,7 +207,10 @@ def slug(title: str) -> str:
 
 
 def one_line(text: str, limit: int = 160) -> str:
-    text = CONTROL.sub("", " ".join(text.split()))
+    """Without what nobody sees: a terminal follows control characters, and a chat reads invisible letters."""
+    text = " ".join(text.split())
+    if not text.isprintable():
+        text = "".join(letter for letter in text if unicodedata.category(letter) not in ("Cc", "Cf"))
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -216,8 +219,9 @@ def with_header(fields: dict, body: str) -> str:
     return "---\n" + "\n".join(lines) + "\n---\n" + body.rstrip() + "\n"
 
 
-def parse(path: Path) -> dict:
-    text = read_file(path, errors="replace")
+def parse(path: Path, content: "bytes | None" = None) -> dict:
+    """With a content: as it will be read when the file is there."""
+    text = read_file(path, errors="replace") if content is None else io.TextIOWrapper(io.BytesIO(content), encoding="utf-8-sig", errors="replace").read()
     parts = text.split("---\n", 2) if text.startswith("---\n") else []
     header, body = (parts[1], parts[2]) if len(parts) == 3 else ("", text)
     fields = {key: value.strip() for key, value in re.findall(r"^([a-z_]+):[ \t]*(.*)$", header, flags=re.MULTILINE)}
@@ -228,7 +232,7 @@ def parse(path: Path) -> dict:
 # --- records ---
 
 def records(memory: Path, kind: str) -> list:
-    return [parse(path) for path in sorted((memory / KINDS[kind]).glob("*.md"))]
+    return [parse(path) for path in sorted((memory / KINDS[kind]).glob("*.md")) if path.is_file()]
 
 
 def is_linked(record: dict, links: list) -> bool:
@@ -279,7 +283,7 @@ def add_team(root: Path) -> int:
     """Once, before the records meet those of another team. Nothing else in them changes, also not their line ends. Only `push_memory` calls it, because two at the same time would write two lines."""
     memory, count = memory_folder(root), 0
     for folder in KINDS.values():
-        for path in sorted((memory / folder).glob("*.md")):
+        for path in filter(Path.is_file, sorted((memory / folder).glob("*.md"))):
             record = parse(path)
             if record.get("id") and "team" not in record and path.resolve() == memory.resolve() / folder / path.name:  # a link can lead to the record of another project
                 text = path.read_bytes().decode("utf-8", "surrogateescape")
@@ -777,7 +781,7 @@ def moving_lines(root: Path) -> list:
 def digest(root: Path) -> str:
     memory = memory_folder(root)
     schema = read_format(memory).get("schema")
-    language = read_format(memory).get("record_language", "English")
+    language = one_line(str(read_format(memory).get("record_language", "English")), 40)  # another team can set it
     if schema != SCHEMA:
         return f"# Project memory\nThe folder {memory.as_posix()} has structure version {schema}, and this component ({VERSION}) knows only {SCHEMA}. Tell the user, and do not write records."
     handoffs = [f"- [{short_id(item)}] {one_line(item['title'])}" + in_brackets(item.get("to") and f"to: {one_line(item['to'], 40)}") for item in reversed(active(memory, "handoff")) if is_ours(root, item)]
@@ -959,14 +963,14 @@ def command_sync(root: Path, options: "argparse.Namespace") -> None:
 
 
 def command_repository(root: Path, options: "argparse.Namespace") -> None:
-    """The name stands in the memory folder, which is not in git: each computer has its own, and it is published nowhere."""
+    """The name stands in the settings of the memory, which every team of the project shares. It is published nowhere else."""
     memory, issues = require_memory(root, may_create=True), github()
     try:
         address = issues.repository_of(root, options.address)["url"]
     except issues.GitHubError as error:
         raise MemError(f"{error}. Nothing was changed")
     replace_file(memory / "format.json", json.dumps({**read_format(memory), "tasks_repository": address}, indent=2, ensure_ascii=False) + "\n")
-    print(f"The tasks of this project are in {address}, on this computer. The next sync goes there")
+    print(f"The tasks of this project are in {address}. The next sync goes there" + (", and the other computers get the name from the private repository" if is_shared(root) else ""))
 
 
 def command_share(root: Path, options: "argparse.Namespace") -> None:
@@ -975,7 +979,7 @@ def command_share(root: Path, options: "argparse.Namespace") -> None:
         raise MemError(f"only a folder {NEW_FOLDER} in the project itself is pushed, and this memory is in {memory.resolve().as_posix()}")
     if options.address:
         try:
-            address = share.connect(memory, options.address)
+            address = share.connect(memory, options.address, own_team(root))
         except (share.ShareError, issues.GitHubError) as error:
             raise MemError(f"{error}. Nothing was changed, and nothing was pushed")
         write_once(memory / ".gitattributes", "* -text\n")  # Windows would change the line ends
@@ -1176,10 +1180,10 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     listing = commands.add_parser("list", help="titles, newest first")
     listing.add_argument("kind", choices=[*KINDS, "task"])
     listing.add_argument("--all", action="store_true", help="also replaced decisions, closed handoffs and finished tasks")
-    repository = commands.add_parser("repository", help="once on each computer, when the tasks are not in the repository of the project folder: name the one they are in")
+    repository = commands.add_parser("repository", help="once for the project, when the tasks are not in the repository of the project folder: name the one they are in")
     repository.add_argument("address", help="its full address, such as https://github.com/owner/name")
     share = commands.add_parser("share", help="push the memory to its private repository now, and say what is not there")
-    share.add_argument("address", nargs="?", help="once: the full address of an empty private repository of this project. From then on every turn pushes in the background")
+    share.add_argument("address", nargs="?", help="once on each computer: the full address of the private repository of this project, which is empty or holds its memory. From then on every turn takes and pushes in the background")
     commands.add_parser("folders", help="once, after an update from a version before 0.4.0: move each task document into a folder of its own")
     move = commands.add_parser("move", help=f"once, after an update from a version before 0.5.0: bring the memory from {OLD_FOLDER} to {NEW_FOLDER}. Chats may stay open")
     move.add_argument("--back", action="store_true", help=f"bring it back to {OLD_FOLDER}, with what was written since. Then install the version from before")
