@@ -7,18 +7,18 @@ A team of permanent chats for one project. Each chat has one role, and Team Lead
 2. Open the project and approve the trust question if it appears. Then open a **new** chat.
 3. Write as its first message: `Team role: Team Lead`, and in the next line, in your own language, that it should set up the team. Every chat will write to you in that language.
 4. Team Lead opens the others as tabs, one after the other, in about five minutes. Stay in this window meanwhile, because the tabs open in the window that was used last. The first time, VS Code asks whether to open the link: choose Open, and mark that it should not ask again.
-5. To see them as one group: in the session list, hold Ctrl (Cmd on a Mac) and click each of them, right-click, and choose the new group. Once is enough. No command does this from outside.
+5. To see them as one group: in the session list, hold Ctrl (Cmd on a Mac) and click each of them, right-click, and choose the new group. Once is enough.
 
-From then on, talk to Team Lead. Tell it at the start which branch is the shared work branch, such as `develop`, and where merged work is installed: no setting names them. You can enter any other chat and talk to it too.
+From then on, talk to Team Lead. Tell it at the start which branch is the shared work branch, such as `develop` and not the main branch, and where merged work is installed: no setting names them. You can enter any other chat and talk to it too.
 
 After an update from a version before 0.3.7, Team Lead sends each open member one message, by its old name. With that message the chat takes its new name. Chats and history stay.
 
 Every chat is named by its role and the folder of the project, such as `Security (my-project)`, so that two projects on one computer can each have a team. A member that you rename gets this name back with its next message. Any chat on this computer can send Team Lead a message by its name, `Team Lead (my-project)`, such as a new task.
 
-Do not copy `_team/` or the plans folder (`plans/`, unless `plansDirectory` in the settings names another). They belong to the project they were made in.
+Do not copy `_team/` or the plans folder (`plans/`, unless `plansDirectory` in the settings of the project names another). They belong to the project they were made in.
 
 ## Tasks and GitHub
-While you work with Team Lead, its chat brings the tasks and the GitHub Issues of the project in line, in the background and at most every 10 minutes. What changed reaches Team Lead with your next message. **The first sync opens an Issue for every open task in the plans folder.** A task is a file `<name>/<name>.md` or `<name>.md` there, with a `state:` in its header. Other files open no Issue. The README of `memory` says how a sync works.
+While you work with Team Lead, its chat brings the tasks and the GitHub Issues of the project in line, in the background and at most every 10 minutes. What changed reaches Team Lead with your next message. **The first sync opens an Issue with the full text of every open task in the plans folder. In a public repository everybody can read it.** A task is a file `<name>/<name>.md` or `<name>.md` there, with a `state:` in its header. Other files open no Issue. The README of `memory` says how a sync works.
 
 Below, `team <word>` is short for `bash .claude/skills/team/bin/team <word>`, run in the project folder.
 
@@ -48,14 +48,14 @@ Everything else stays, and so does everything when GitHub does not answer. The r
 | Enforced by a hook | Written in the role |
 |---|---|
 | Only Team Lead and Task Manager can open a question window | Results and questions go to Team Lead |
-| When a Stop hook in your own settings tells every chat to ask in the question window, the members other than Team Lead and Task Manager do not follow it (see the known limits) | An approval that the user gave Team Lead counts for every member, with the id of its record |
+| When the text of a Stop hook in your own settings names `AskUserQuestion`, the members other than Team Lead and Task Manager do not follow it (see the known limits) | An approval that the user gave Team Lead counts for every member, with the id of its record |
 | At night Team Lead can open a question window only in answer to you, and one that is open at 23:00 is closed | At night nothing goes into the main branch without your order, and Team Lead records what it decides without you |
 | Team Lead and Task Manager cannot edit files outside `_team/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records are in English, or in the language that `record_language` in `_team/format.json` names |
 | A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level and a model in every brief, and a member moves one step by itself |
 
-The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text. With `"Bash(gh pr merge *)"` in `permissions.ask` of `.claude/settings.json`, Claude Code asks you before each such command, also in auto mode. It asks for every branch, which holds up Team Lead at night, and does not cover a push.
+The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text. With `"Bash(gh pr merge *)"`, and on Windows also `"PowerShell(gh pr merge *)"`, in `permissions.ask` of `.claude/settings.json`, Claude Code asks you before each such command, also in auto mode. It asks for every branch, which holds up Team Lead at night, and does not cover `gh api` or a push.
 
 ## What is where
 | Place | Content |
@@ -67,7 +67,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
 | `levels.md` | The level of thinking and the model for each kind of work and role, and the level of each agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
-| `_team/teams/<team>/team/` in the project | `<team>` is the word in `_team/here.txt`: `linux`, `windows` or `mac`, unless somebody wrote another. It is not the name from `team name`. One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the start of the last round with a harness review, and the version it reviewed. `round.txt`: when the last regular round started. `context.json`: what everybody held in each round, the comparison runs, and the changes that were installed. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name |
+| `_team/teams/<team>/team/` in the project | `<team>` is the word in `_team/here.txt`: `linux`, `windows` or `mac`, unless somebody wrote another. It can differ from the name of `team name`. One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the start of the last round with a harness review, and the version it reviewed. `round.txt`: when the last regular round started. `context.json`: what everybody held in each round, the comparison runs, and the changes that were installed. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name |
 
 `team roster` lists the members, `team open` opens the ones that are missing, `team room` says for how much more work the computer has room, `team context` shows what every chat and agent holds and sends, `team clean` shows what finished work left behind, and `team language <language>` changes the language of the chats.
 
