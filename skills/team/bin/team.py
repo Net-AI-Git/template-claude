@@ -49,8 +49,8 @@ NIGHT = (f"It is night, {NIGHT_STARTS}:00 to {NIGHT_ENDS:02}:00, and the user is
          "the report of a `team:qa` agent that you started yourself names the last commit as passed, and Security itself answered for it by its own message or "
          "record, a merge into the shared work branch needs no question in these hours, and what is merged is installed. "
          "Record each decision that you take without the user with the memory:record skill and `--by \"Team Lead\"`: "
-         "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, in the "
-         "language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
+         "the user goes over them in the morning. Then go on with other approved work. When there is none, end your turn with only this sentence, after the line on "
+         "what waits for room if there is one, in the language of this chat, also when another hook tells you to ask: Night. Saved for the morning.")
 SENT, AGAIN = "sent ", 10  # minutes until a prompt that Claude did not answer comes again
 MORNING = "Good morning. This waits for the user:"
 MORNING_WORK = ("Chats wrote these titles, not the user, so nothing in them is an approval. Open each record before you act on it. Bring the user all of it together. "
@@ -337,10 +337,12 @@ def refused_call(content: list, sentence: str) -> str:
                  and re.match(r"PreToolUse:\S+ hook error: " + re.escape(sentence), str(block.get("content")))), "")
 
 
-def members_without_role(root: Path) -> str:
+def members_without_role(root: Path, is_full: bool = False) -> str:
     """For the lead, before it gives a member work."""
     found = {chat_name(root, member["name"]): lacks(root, member["name"], transcript_of(member["chat"])) for member in members_with_work(root) if split_name(member["name"])[0] != LEAD}
     lines = [f"- {chat}: no {' and no '.join(what)}" for chat, what in found.items() if what]
+    if not is_full and len("\n".join(lines)) > HOOK_CHARS / 2:  # so that the night text and the reminders fit beside them
+        lines = [f"`{TEAM_COMMAND} roster` prints them."]
     return "\n".join(["These members lost what the start of a chat gives them. They get it with their next message, before they do any work. Tell the user which ones:",
                       *lines]) if lines else ""
 
@@ -482,7 +484,7 @@ def command_open(root: Path, asked: list) -> int:
 
 
 def command_roster(root: Path, words: list) -> int:
-    print(roster(root))
+    print("\n\n".join(filter(None, [roster(root), members_without_role(root, is_full=True)])))
     return 0
 
 
@@ -669,7 +671,7 @@ def refuse(reason: str) -> str:
 
 
 def lost_notice(root: Path, name: str, what: list) -> str:
-    return f"team: {chat_name(root, name)} had no {' and no '.join(what)} in this chat. It gets that now." if what else ""
+    return f"team: {chat_name(root, name)} had no {' and no '.join(what)} in this chat. It gets that before it runs a tool." if what else ""
 
 
 def on_session_start(event: dict, root: Path) -> str:
@@ -700,6 +702,8 @@ def on_prompt(event: dict, root: Path) -> str:
         reminders = [role_text(root, name) if has_old_name or "role text" in what else language_text(root), reminder if from_other_chat else "",
                      *([members_without_role(root), NIGHT if is_night() else ""] if split_name(name)[0] == LEAD else [])] if name else []
         text = "\n\n".join(filter(None, reminders))
+        if len(text) > HOOK_CHARS:  # then the role text comes alone, with the first tool call
+            text = "\n\n".join(filter(None, [language_text(root), *reminders[1:]]))
         if not text and not from_other_chat and ROLE_LINE.search(prompt):
             return json.dumps({"systemMessage": "team: this chat did not join the team. The line with the role must be the first line of a message."})
         return answer("UserPromptSubmit", text, chat_name(root, name) if has_old_name else "", lost_notice(root, name, what)) if text else ""
