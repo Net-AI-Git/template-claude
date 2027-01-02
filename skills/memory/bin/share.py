@@ -83,7 +83,7 @@ def run_git(folder: Path, *arguments: str, text: bytes = b"") -> bytes:
     environment.update({f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER") for what, value in (("NAME", "memory"), ("EMAIL", "memory@localhost"))})
     command = [programs["git"], "-c", "credential.helper=", "-c", f'credential.helper=!"{Path(programs["gh"]).as_posix()}" auth git-credential', *arguments]
     try:
-        result = subprocess.run(command, cwd=folder, env={**environment, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"}, input=text, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
+        result = issues.run_program(command, 240, text, cwd=folder, env={**environment, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"})
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ShareError(f"git did not answer: {error}")
     if result.returncode:
@@ -281,11 +281,11 @@ def take(folder: Path, theirs: str, team: str) -> tuple:
     """Writes what the other teams pushed, and only what has the form that this component gives it. Returns lines, what has to change in the repository besides the files of this team,
     and whether every text that may come is here."""
     last = answer(folder, "rev-parse", "-q", "--verify", PUSHED) or git(folder, "mktree").decode().strip()
-    lines, changes = take_settings(folder, last, theirs)
     refused = {}  # the names for each reason
     missing = [entry for entry in files_there(folder, theirs, *RECORDS) if not os.path.lexists(folder / entry[2])]  # in every turn, so that one that is right later still comes
     contents = read_blobs(folder, [blob for mode, blob, _ in missing if mode in FILES], RECORD_BYTES)
     for mode, blob, name in missing:
+        issues.check_time()
         reason = why_not(name, mode, contents.get(blob, b""), team)
         try:
             if not reason and not write(folder, name, contents[blob]):
@@ -300,6 +300,7 @@ def take(folder: Path, theirs: str, team: str) -> tuple:
     contents = {**read_blobs(folder, [blob for _, mode, _, blob, name, _ in changed if mode in FILES and name not in own], TEXT_BYTES), **read_blobs(folder, [*own.values()])}
     by_hand, by_problem, is_whole = b"", {}, True  # the first one is what was pushed past the search
     for _, mode, _, blob, name, before in changed:
+        issues.check_time()
         content = contents.get(blob, b"")
         if mode in FILES and is_of(team, name, content) and (problem := secret_in(text_of(name, content))):
             by_problem.setdefault(problem, []).append(without_value(name, text_of(name, content)))
@@ -316,6 +317,7 @@ def take(folder: Path, theirs: str, team: str) -> tuple:
                 is_whole = False
         elif mode != MISSING and name.startswith("teams/") and not is_of(team, name, content) and name.lower().endswith(".md"):
             refused.setdefault("no text of another team may have this name", []).append(name)
+    lines, changes = take_settings(folder, last, theirs)  # last, because a change that was taken is not found again, and what breaks off before says nothing
     if is_whole and not by_hand:  # else the next turn has to find them again
         git(folder, "update-ref", PUSHED, theirs)
     lines += [f"{BY_HAND}{counted(names)} {problem}" for problem, names in by_problem.items()]
@@ -481,6 +483,7 @@ def collect(folder: Path, base: str, team: str, changes: bytes) -> tuple:
     there = teams_there(folder, base, {name: old_blob for old_mode, mode, old_blob, _, name, _ in changed if old_mode in FILES and mode in FILES and name.startswith(RECORDS)})
     lines, back, without_team, of_others = [], b"", [], []
     for old_mode, mode, _, blob, name, before in changed:
+        issues.check_time()
         content = contents.get(blob, b"")
         text, is_record, problem = text_of(name, content), name.startswith(RECORDS), ""
         goes_up = (mode in FILES or not is_record) and is_of(team, name, content) and there.get(name, team) == team or name in ONCE and old_mode == MISSING or mode == MISSING and name in in_the_way  # a record is never deleted there
@@ -523,8 +526,11 @@ def read_blobs(folder: Path, names: list, limit: int = 0) -> dict:
 
 
 def secret_in(text: str) -> str:
-    kind = next((kind for kind, pattern in SECRETS.items() if pattern.search(text)), "")
-    return f"holds what looks like {kind}. Take it out of the file and of its name, and change it where it is used" if kind else ""
+    for kind, pattern in SECRETS.items():
+        issues.check_time()
+        if pattern.search(text):
+            return f"holds what looks like {kind}. Take it out of the file and of its name, and change it where it is used"
+    return ""
 
 
 def without_value(name: str, text: str) -> str:

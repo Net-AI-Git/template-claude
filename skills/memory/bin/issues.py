@@ -2,9 +2,12 @@
 Standard library only. Loaded by the commands that need it, never by a hook that a chat waits for."""
 import hashlib
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 PARTS = ("title", "text", "state")
@@ -13,10 +16,46 @@ TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")  # in a public repository anyone c
 PLACE = re.compile(r"order: [0-9]+", flags=re.IGNORECASE)  # the label with the place of a task
 SILENT_AT = "@\u200b"  # with this invisible character after it, GitHub sees no name and notifies nobody
 FIELDS = "{number, title, body, state, state_reason, author_association, url: .html_url, labels: [.labels[].name]}"
+WORK_SECONDS = 30  # of a process that nobody waits for. Less than a turn waits for the lock, and a memory with 500 records takes about 4
+ends = None  # when the work of this process has to be over. None in a command, which somebody waits for and can stop
 
 
 class GitHubError(Exception):
     pass
+
+
+class TimeOver(Exception):
+    """Is no answer, so nobody may take it for one."""
+
+
+def start_clock() -> None:
+    global ends
+    ends = time.monotonic() + WORK_SECONDS
+
+
+def check_time() -> None:
+    if ends and time.monotonic() > ends:
+        raise TimeOver(f"it was stopped after {WORK_SECONDS} seconds. When that comes again, run `share`, which takes the time it needs")
+
+
+def run_program(command: list, seconds: int, text: bytes, **options) -> "subprocess.CompletedProcess":
+    """When the time of this process is over, everything ends that the program started. To stop only git leaves its helpers, which hold the connection."""
+    options.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if not ends:
+        return subprocess.run(command, input=text, timeout=seconds, **options)
+    check_time()
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, start_new_session=True, **options)
+    try:
+        said, problem = process.communicate(text, timeout=ends - time.monotonic())
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        check_time()
+        raise
+    return subprocess.CompletedProcess(command, process.returncode, said, problem)
 
 
 def run(root: Path, name: str, *arguments: str, text: str = "") -> str:
@@ -24,7 +63,7 @@ def run(root: Path, name: str, *arguments: str, text: str = "") -> str:
     if not program:
         raise GitHubError(f"the {name} program is not installed")
     try:
-        result = subprocess.run([program, *arguments], cwd=root, input=text.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        result = run_program([program, *arguments], 60, text.encode("utf-8"), cwd=root)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise GitHubError(f"{name} did not answer: {error}")
     if result.returncode:
