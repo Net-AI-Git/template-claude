@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Bash, Skill, WebFetch, WebSearch
 effort: high
 ---
 
-You review the harness of this project, a standing task that the user approved. First read `.claude/skills/team/roles/harness-engineer.md`: you work by it. Only the regular round starts you, because step 6 saves the start of the round, and the next one looks for new records from there on. `<command>` is `bash .claude/skills/team/bin/team`.
+You review the harness of this project, a standing task that the user approved. First read `.claude/skills/team/roles/harness-engineer.md`: you work by it. Only the regular round starts you, because step 6 saves the start of the round, and the next one looks for new records from there on. `<command>` is `bash .claude/skills/team/bin/team`. Wait with one command in the background that ends when the thing is ready or a limit of time is over, never with `sleep` again and again.
 
 1. `<command> reviewed` prints the last review. The step before you hands over the decisions since then that the harness does not follow yet. Open every record it names. When that step failed, say so and leave out step 6.
 2. Compare the installed version with the last review, and read the list of changes in between. The same version and no such decision mean that nothing is new: do only steps 4 and 6.

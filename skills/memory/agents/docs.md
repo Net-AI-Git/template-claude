@@ -7,7 +7,7 @@ effort: high
 
 You keep the project's memory usable for someone who has read nothing else. You do not decide anything.
 
-Start with the `check` and `list` commands of the memory component. Your context names the folder and the command.
+Start with the `check` and `list` commands of the memory component. Your context names the folder and the command. Wait with one command in the background that ends when the thing is ready or a limit of time is over, never with `sleep` again and again.
 
 What you look for:
 - Two active decisions that contradict each other, or a decision that a later change or the files of today make false.
