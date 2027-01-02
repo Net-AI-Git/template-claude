@@ -36,11 +36,11 @@ Harness Engineer keeps up with Claude Code: it reads the official documentation,
 **The regular round** tidies the memory, reviews the harness, measures what the agents hold, and then removes what finished work left behind, on the night of Sunday and of Wednesday from 23:00. When the computer was off, it starts at the next opening of the tab of Team Lead. It is a saved workflow, and each step is a new agent. Team Lead brings you all proposals together, those of the night in the morning. It begins only after you had the first round: ask Team Lead for it by day, and approve the workflow in the window that opens. In auto mode Claude Code asks only this once, and your yes also covers other workflows, in every project. In another mode choose the answer that does not ask again for this workflow.
 
 **What the round deletes** is decided by `team clean delete`, a command and not an agent, and only on Linux. Without the word `delete` it only shows what would go:
-- A worktree of a repository in the project folder, when its pull request is merged and ends with the same commit, no file in it is changed or new, and no process runs in it. A file that git ignores counts as new.
-- A folder `tests/tmp/<number>`, when that number is a closed Issue of the repository of the tasks, no open Issue, pull request, handoff or task names the folder, it holds no worktree and no commit that the project does not have, and no process runs in it.
+- A worktree of a repository in the project folder, when its branch and its last commit are those of a merged pull request, no file in it is changed or new, and no process runs in it. A file that git ignores counts as new, and one that git was told to overlook as changed.
+- A folder `tests/tmp/<number>`, when that number is a closed Issue of the repository of the tasks, its task is finished here too, no open Issue, pull request, handoff or task names the folder, it holds no worktree and no commit that the project does not have, nothing is mounted in it, and no process runs in it.
 - With such a folder the transcripts of the chats that ran nowhere else.
 
-Everything else stays, and so does everything when GitHub does not answer. The report names what stays and why.
+Everything else stays, and so does everything when GitHub does not answer. The report names what stays and why. Processes of other accounts, such as root in a container, cannot be seen.
 
 ## What is enforced, and what is only asked
 | Enforced by a hook | Written in the role |
