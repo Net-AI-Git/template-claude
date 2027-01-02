@@ -208,9 +208,7 @@ def slug(title: str) -> str:
 
 def one_line(text: str, limit: int = 160) -> str:
     """Without what nobody sees: a terminal follows control characters, and a chat reads invisible letters."""
-    text = " ".join(text.split())
-    if not text.isprintable():
-        text = "".join(letter for letter in text if unicodedata.category(letter) not in ("Cc", "Cf"))
+    text = "".join(letter for letter in " ".join(text.split()) if unicodedata.category(letter) not in ("Cc", "Cf"))
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
@@ -282,9 +280,9 @@ def in_brackets(*parts: str) -> str:
 def add_team(root: Path) -> int:
     """Once, before the records meet those of another team. Nothing else in them changes, also not their line ends. Only `push_memory` calls it, because two at the same time would write two lines."""
     memory, count = memory_folder(root), 0
-    for folder in KINDS.values():
-        for path in filter(Path.is_file, sorted((memory / folder).glob("*.md"))):
-            record = parse(path)
+    for kind, folder in KINDS.items():
+        for record in records(memory, kind):
+            path = record["path"]
             if record.get("id") and "team" not in record and path.resolve() == memory.resolve() / folder / path.name:  # a link can lead to the record of another project
                 text = path.read_bytes().decode("utf-8", "surrogateescape")
                 replace_file(path, re.sub(r"^(id:.*?)(\r?\n)", lambda line: f"{line[0]}team: {own_team(root)}{line[2]}", text, count=1, flags=re.MULTILINE))

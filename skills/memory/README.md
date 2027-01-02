@@ -70,12 +70,11 @@ Each computer is a team with a name of its own, and its folder is `_team/teams/<
 3. On every computer, `_team/format.json` has to name the same repository of the tasks. When it does not, name it: `bash .claude/skills/memory/bin/mem repository https://github.com/owner/name`. This is how the component knows that it is the same project, so the project folder may have another name there.
 4. On the new computer: `bash .claude/skills/memory/bin/mem share <the same address>`.
 
-- **Every file has one team that writes it.** A computer pushes its own records and its own folder, and nothing else. Everything else on GitHub stays as it is.
-- **What is taken:** the records of the others, and the `.md` files in their folders. A record is taken only when it has the form that this component gives it. Anything else stays on GitHub, and one line says so until it is gone there.
+- **Every file has one team that writes it.** A computer pushes its own records and its own folder, and nothing else. What you change in the folder of another team is lost with the next change that comes from there.
+- **What is taken:** the records of the others, and the `.md` files in their folders. A record is taken only when it has the form that this component gives it. Anything else stays on GitHub, and one line says so. One file that cannot be taken keeps nothing else away.
 - **A record that is here is never changed by another computer, and none is deleted on GitHub.** One that you delete here stays there and on the other computers.
-- A change that you make in the folder of another team is not pushed, and is lost with the next change that comes from there.
 - **Two settings are shared:** `record_language`, which is one word, and `tasks_repository`. When two computers change the same one, the value on GitHub stays. Every change that comes from another computer is said in one line.
-- When two computers push at the same moment, one of them takes again and pushes again, up to three times. After that the next turn does it.
+- When two computers push at the same moment, the slower one tries again, and when that is not enough, its next turn does it.
 
 **Get it back** when the folder of a team is lost: clone the repository into the project folder as `_team`. When the team had a name of its own, write it into `_team/here.txt`. Then run the command above.
 **Stop it:** `git -C _team config --unset memory.address`. The files stay here, and what is on GitHub stays there. The command above starts it again.

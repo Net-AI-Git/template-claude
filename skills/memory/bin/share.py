@@ -29,11 +29,13 @@ TEAM = re.compile(r"[a-z0-9_-]{1,40}")  # of another computer
 TEXT = re.compile(r"teams/([a-z0-9_-]{1,40})(/[\w-]{1,60})+/[\w.\u2026-]{1,120}\.md")  # of another team. No folder with a dot, no link, nothing that Windows reads as another name
 RESERVED = re.compile(r"(claude|claude\.local|agents)\.md|(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?")  # Claude Code follows the first ones as soon as a chat reads a file beside them, and Windows opens a device for the others
 RECORD_BYTES, TEXT_BYTES = 50_000, 1_000_000  # the longest record so far has 2,310
+PART_BYTES, NAME_BYTES = 255, 1_000  # Linux takes no longer part of a name. Windows counts letters, so it can send one
 CLOCKS_DIFFER = timedelta(minutes=10)
 SETTINGS = "format.json"
 SHARED = {"record_language": re.compile(r"[^\W\d_]{2,30}"), "tasks_repository": re.compile(r"https://[A-Za-z0-9.-]{1,100}/[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}")}  # the settings that every computer of the project has in common
 ONCE = (SETTINGS, ".gitignore", ".gitattributes")  # go up as they are only while they are not there
 TRIES = 3  # another team was faster
+NOT_NOW = "this computer could not write or delete it. The next turn tries again"
 PLACEHOLDER = r"(<[^>\n]{0,200}>|\[[^]\n]{0,200}\]|\$\{[^}\n]{0,200}\}|\$\([^)\n]{0,200}\)|\$(?-i:[A-Z][A-Z0-9_]*)|\.\.\.)(?=$|[\s\"'`*,;|.)<@\\])"
 VALUE = rf"(?![\"'`*\\]|{PLACEHOLDER})"  # a placeholder counts only when nothing comes after it
 NAMED = (r"(((?<=[a-z0-9]_)pass|(?-i:(?<=[a-z0-9])Pass))(?![a-z])|(?<!(?<!\\)[a-z])pass(?=[\"'`]*\s*=)|passw(or)?ds?|passphrase|pwd|secret|token|credentials?|\u05e1\u05d9?\u05e1\u05de(\u05d4|\u05d0|\u05ea|\u05d0\u05d5\u05ea)( [\w-]{1,20}){0,3}"  # the last one is Hebrew
@@ -161,9 +163,9 @@ def refuse_another_project(folder: Path, repository: dict, theirs: str, team: st
         git(folder, "fetch", "-q", "--no-tags", address, BRANCH)
     if answer(folder, "merge-base", last, theirs) if last else is_here(folder, theirs):
         return
-    place = ("api", "--hostname", repository["host"], f"repos/{repository['name']}/contents")
+    ask, place = ("api", "--hostname", repository["host"]), f"repos/{repository['name']}/contents"
     try:
-        text = issues.gh(folder, *place[:-1], f"{place[-1]}/{SETTINGS}", "-H", "Accept: application/vnd.github.raw+json")
+        text = issues.gh(folder, *ask, f"{place}/{SETTINGS}", "-H", "Accept: application/vnd.github.raw+json")
     except issues.GitHubError as error:
         raise ShareError(f"{address} is not empty, and no memory was found in it: {error}")
     ours, there = read_settings((folder / SETTINGS).read_bytes()), read_settings(text)
@@ -179,7 +181,7 @@ def refuse_another_project(folder: Path, repository: dict, theirs: str, team: st
     if names[0].lower() != names[1].lower():
         raise ShareError(f"{address} holds the memory of another project: its tasks are in {names[1]}, and those of this project in {names[0]}. {way_out}")
     try:
-        teams = issues.gh(folder, *place[:-1], f"{place[-1]}/teams", "--jq", ".[].name").split("\n")
+        teams = issues.gh(folder, *ask, f"{place}/teams", "--jq", ".[].name").split("\n")
     except issues.GitHubError as error:
         if "HTTP 404" not in str(error):
             raise ShareError(f"the teams in {address} could not be read: {error}")
@@ -211,7 +213,7 @@ def same_name(team: str) -> str:
 
 def send(folder: Path, team: str) -> list:
     """Takes what the other teams pushed, and pushes what changed here. Returns a line for each thing that is not on GitHub now, the most important one first."""
-    lines, news = [], []
+    lines, news, is_whole = [], [], True
     try:
         project, address = (git(folder, "config", name).decode().strip() for name in ("memory.project", "memory.address"))
         if os.path.normcase(project) != os.path.normcase(folder.parent.as_posix()):
@@ -225,31 +227,29 @@ def send(folder: Path, team: str) -> list:
             theirs, changes = last_commit(folder, address), b""
             if theirs:
                 refuse_another_project(folder, repository, theirs, team)
-                said, changes = take(folder, address, theirs, team)
+                said, changes, is_whole = take(folder, address, theirs, team)
                 news += [line for line in said if line not in news]
-            lines = [*news]
-            more, tree = collect(folder, theirs or git(folder, "mktree").decode().strip(), team, changes)
-            lines += more
+            lines, tree = collect(folder, theirs or git(folder, "mktree").decode().strip(), team, changes)
             if theirs and tree == git(folder, "rev-parse", f"{theirs}^{{tree}}").decode().strip():
                 break
-            commit = git(folder, "commit-tree", tree, *(["-p", theirs] if theirs else []), "-m", f"Memory of the team {team}").decode().strip()
+            theirs = git(folder, "commit-tree", tree, *(["-p", theirs] if theirs else []), "-m", f"Memory of the team {team}").decode().strip()
             url = private_repository(folder, address)["url"]
             try:
-                git(folder, "push", "-q", "--no-verify", "--no-follow-tags", url, f"{commit}:{BRANCH}")  # the hook of the harness keeps everybody else away from main
-                theirs = commit
+                git(folder, "push", "-q", "--no-verify", "--no-follow-tags", url, f"{theirs}:{BRANCH}")  # the hook of the harness keeps everybody else away from main
                 break
             except ShareError:
                 if not left:
                     raise
-        for name in (PUSHED, BRANCH):
+        for name in (PUSHED, BRANCH) if is_whole else (BRANCH,):
             git(folder, "update-ref", name, theirs)
     except Exception as error:  # whatever it is, a chat has to hear that nothing went up
-        lines.insert(0, f"Nothing was pushed to the private repository: {error}. All of it is saved here, and the next turn tries again")
-    return lines
+        news.insert(0, f"Nothing was pushed to the private repository: {error}. All of it is saved here, and the next turn tries again")
+    return news + lines
 
 
 def take(folder: Path, address: str, theirs: str, team: str) -> tuple:
-    """Writes what the other teams pushed, and only what has the form that this component gives it. Returns lines, and what has to change in the repository besides the files of this team."""
+    """Writes what the other teams pushed, and only what has the form that this component gives it. Returns lines, what has to change in the repository besides the files of this team,
+    and whether every text that may come is here."""
     if not is_here(folder, theirs):
         git(folder, "fetch", "-q", "--no-tags", address, BRANCH)
     last = answer(folder, "rev-parse", "-q", "--verify", PUSHED) or git(folder, "mktree").decode().strip()
@@ -260,29 +260,35 @@ def take(folder: Path, address: str, theirs: str, team: str) -> tuple:
     contents = read_blobs(folder, [blob for mode, blob, _ in missing if mode in FILES])
     for mode, blob, name in missing:
         reason = why_not(name, mode, contents.get(blob, b""), team)
-        if not reason and not write(folder, name, contents[blob]):
-            reason = "a link is in its way here"
+        try:
+            if not reason and not write(folder, name, contents[blob]):
+                reason = "its name is too long, or a link is in its way here"
+        except OSError as error:  # one file keeps nothing else away
+            reason = f"{NOT_NOW} ({error.strerror})"
         if reason:
             refused.setdefault(reason, []).append(name)
 
-    changed = [(*entry, os.fsdecode(path), path) for *entry, path in differences(folder, "diff-tree", "-r", last, theirs)]
-    contents = read_blobs(folder, [blob for _, mode, _, blob, _, _ in changed if mode in FILES])
-    is_settled = True
-    for old_mode, mode, old_blob, blob, name, path in changed:
+    changed = differences(folder, "diff-tree", "-r", last, theirs)
+    contents = read_blobs(folder, [blob for _, mode, blob, _, _ in changed if mode in FILES])
+    by_hand, is_whole = b"", True  # the first one is what was pushed past the search
+    for _, mode, blob, name, before in changed:
         content = contents.get(blob, b"")
-        problem = secret_in(text_of(name, content)) if mode in FILES and is_of(team, name, content) else ""
-        if problem:  # pushed by hand, past the search
+        if mode in FILES and is_of(team, name, content) and (problem := secret_in(text_of(name, content))):
             lines.append(f"Pushed by hand, and taken out of the newest version: {without_value(name, text_of(name, content))} {problem}")
-            changes += f"{old_mode} {old_blob}\t".encode() + path + b"\0"
-            is_settled = False  # the next turn has to find it again, when this one does not get through
-        elif is_text_of_another(name, team) and mode == MISSING:
-            if is_inside(folder, name):
-                (folder / name).unlink(missing_ok=True)
-        elif is_text_of_another(name, team) and not (mode == FILES[0] and len(content) <= TEXT_BYTES and is_utf8(content) and write(folder, name, content)):
-            refused.setdefault("it is no normal text, or a link is in its way here", []).append(name)
-    if is_settled:
+            by_hand += before
+        elif is_text_of_another(name, team):
+            try:
+                if mode == MISSING:
+                    if has_place(folder, name):
+                        (folder / name).unlink(missing_ok=True)
+                elif not (mode == FILES[0] and len(content) <= TEXT_BYTES and is_utf8(content) and write(folder, name, content)):
+                    refused.setdefault("it is no normal text, its name is too long, or a link is in its way here", []).append(name)
+            except OSError as error:
+                refused.setdefault(f"{NOT_NOW} ({error.strerror})", []).append(name)
+                is_whole = False
+    if is_whole and not by_hand:  # else the next turn has to find them again
         git(folder, "update-ref", PUSHED, theirs)
-    return [*lines, *(f"Not taken from the private repository: {counted(names)}: {reason}" for reason, names in refused.items())], changes
+    return [*lines, *(f"Not taken from the private repository: {counted(names)}: {reason}" for reason, names in refused.items())], changes + by_hand, is_whole
 
 
 def why_not(name: str, mode: str, content: bytes, team: str) -> str:
@@ -294,7 +300,7 @@ def why_not(name: str, mode: str, content: bytes, team: str) -> str:
     if (record.get("type"), record.get("id")) != (form[1], form[2]):
         return "the text says another id or kind than the name"
     try:
-        written = datetime.strptime(form[3], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        written = datetime.strptime(form[3], "%Y%m%dT%H%M%S%z")
     except ValueError:
         return "there is no such date"
     if written > datetime.now(timezone.utc) + CLOCKS_DIFFER:
@@ -309,11 +315,7 @@ def why_not(name: str, mode: str, content: bytes, team: str) -> str:
 
 
 def is_utf8(content: bytes) -> bool:
-    try:
-        content.decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return True
+    return content.decode("utf-8", "ignore").encode("utf-8") == content
 
 
 def is_of(team: str, name: str, content: bytes) -> bool:
@@ -377,7 +379,7 @@ def content_at(folder: Path, commit: str) -> bytes:
 def write(folder: Path, name: str, content: bytes) -> bool:
     """Whole or not at all, because a chat may read it at the same moment."""
     place = folder / name
-    if not is_inside(folder, name):
+    if not has_place(folder, name):
         return False
     place.parent.mkdir(parents=True, exist_ok=True)
     part = place.with_name(f"{os.getpid()}.part")
@@ -389,14 +391,18 @@ def write(folder: Path, name: str, content: bytes) -> bool:
     return True
 
 
-def is_inside(folder: Path, name: str) -> bool:
-    """Whether no link on the way leads to another place."""
+def has_place(folder: Path, name: str) -> bool:
+    """Whether every computer can have the name, and no link on the way leads to another place."""
+    if len(name.encode()) > NAME_BYTES or any(len(part.encode()) > PART_BYTES for part in name.split("/")):
+        return False
     return os.path.realpath((folder / name).parent) == os.path.join(os.path.realpath(folder), *Path(name).parent.parts)
 
 
 def differences(folder: Path, command: str, *arguments: str) -> list:
+    """For each file its mode before and now, what it holds now, its name, and the entry that puts it back in the index."""
     parts = git(folder, command, "--raw", "-z", "--no-renames", "--no-abbrev", *arguments).split(b"\0")
-    return [(*entry.decode().lstrip(":").split()[:4], path) for entry, path in zip(parts[::2], parts[1::2])]
+    return [(old_mode, mode, blob, os.fsdecode(path), f"{old_mode} {old_blob}\t".encode() + path + b"\0")
+            for entry, path in zip(parts[::2], parts[1::2]) for old_mode, mode, old_blob, blob, _ in [entry.decode().lstrip(":").split()]]
 
 
 def fail(error: OSError) -> None:
@@ -414,23 +420,23 @@ def collect(folder: Path, base: str, team: str, changes: bytes) -> tuple:
             raise
         raise ShareError(f"the repository holds a file with a name that this computer cannot have ({error}). Rename or delete it on the computer it comes from, or on the page of the repository. Until then nothing goes up from here")
     git(folder, "add", "-A", "-f", "--", ".", *(f":(exclude,glob){name}" for name in STAYS_HERE))
-    changed = [(*entry, os.fsdecode(path), path) for *entry, path in differences(folder, "diff-index", "--cached", base)]
-    contents = read_blobs(folder, [blob for _, mode, _, blob, name, _ in changed if mode in FILES and name.startswith((*RECORDS, f"teams/{team}/", *ONCE))])
+    changed, own = differences(folder, "diff-index", "--cached", base), (*RECORDS, f"teams/{team}/")
+    contents = read_blobs(folder, [blob for _, mode, blob, name, _ in changed if mode in FILES and name.startswith((*own, *ONCE))])
     lines, back, without_team, of_others = [], b"", [], []
-    for old_mode, mode, old_blob, blob, name, path in changed:
+    for old_mode, mode, blob, name, before in changed:
         content = contents.get(blob, b"")
         text, is_record, problem = text_of(name, content), name.startswith(RECORDS), ""
-        goes_up = is_of(team, name, content) if mode in FILES or not is_record else False  # a record is never deleted there
-        if mode not in (*FILES, MISSING) and f"{name}/".startswith((*RECORDS, f"teams/{team}/")):  # also in the place of a whole folder
+        goes_up = (mode in FILES or not is_record) and is_of(team, name, content) or name in ONCE and old_mode == MISSING  # a record is never deleted there
+        if mode not in (*FILES, MISSING) and f"{name}/".startswith(own):  # also in the place of a whole folder
             problem = "is a link or a repository of its own"
-        elif goes_up or (name in ONCE and old_mode == MISSING):
-            goes_up, problem = True, secret_in(text) if mode != MISSING else ""
+        elif goes_up and mode != MISSING:
+            problem = secret_in(text)
         elif is_record and mode != MISSING:
             (of_others if parse(Path(name), content).get("team") else without_team).append(without_value(name, text))
         if problem:
             lines.append(f"Not pushed: {without_value(name, text)} {problem}")
         if problem or not goes_up:  # the rest stays on GitHub as it is, also what a newer version of this component put there
-            back += f"{old_mode} {old_blob}\t".encode() + path + b"\0"
+            back += before
     if without_team:
         lines.append(f"Not pushed: {counted(without_team)}: it does not say which team wrote it. Run `share` once")
     if of_others:
