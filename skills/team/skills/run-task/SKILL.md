@@ -73,6 +73,7 @@ Change it in the same turn in which the event happened, before any other work st
 | The result is merged and installed, and no condition is left open | done | you |
 | The user decided that it will not be done, or a suspected bug was not proven | dropped | you |
 
+- Before you set a task to done, add this line at the end of its document: `Built: <row of levels.md>, <level>, <model>. team:qa: <n> faults, <n> rounds of repair.` The commits name the model. A fault is a failure of a condition in a report of `team:qa`, and the same fault in a later report counts once. A round of repair is a new commit that went back to `team:qa` after a report with a failure. For work that `team:qa` did not check, the line ends with `team:qa: not checked.`
 - It stays in progress while it is checked, while its pull request waits for the user, and while a condition can only be met after the merge.
 - The label that `take` puts on the Issue stays while the task is on hold. Run `give-back <address>` when the task is done or dropped, and when this team gives it up.
 - Use the command `state` of the memory component, so that the Issue follows. When it says that another sync is running, run `sync <task>` again in the same turn.
