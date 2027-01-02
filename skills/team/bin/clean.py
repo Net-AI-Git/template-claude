@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import stat
 from pathlib import Path
 
 import mem
@@ -31,7 +32,7 @@ def command(root: Path, words: list) -> int:
         known = {commit for folder in repositories for commit in git(folder, "rev-list", "--all").split()}
         before = count(repositories, scratch)
     except Exception as error:
-        raise mem.MemError(printable(f"nothing was deleted, because GitHub or git did not answer in full: {error}"))
+        raise mem.MemError(printable(f"nothing was deleted, because GitHub or git did not answer in full: {mem.one_line(str(error))}"))
     gone, in_part, stays, room = [], [], [], 0
 
     def let_go(name: str, why: str, paths: list, *action) -> None:
@@ -40,7 +41,7 @@ def command(root: Path, words: list) -> int:
         problem = reason(*action) if words else ""
         made = size - sum(map(size_of, paths)) if words else size
         room += made
-        (in_part if problem else gone).append(f"- {name}, {megabytes(made)}: {problem or why}")
+        (in_part if problem else gone).append(f"- {name}, at least {megabytes(made)}: {problem or why}")
 
     try:
         for repository in repositories:
@@ -63,7 +64,7 @@ def command(root: Path, words: list) -> int:
         after = count(repositories, scratch)
     except Exception:
         after = dict.fromkeys(before, "not known")
-    lines = [f"{'Deleted' if words else 'Would be deleted'}, {megabytes(room)}:", *(gone or ["- nothing"]), "", *(["Only in part, or not at all, because of an error:", *in_part, ""] if in_part else []),
+    lines = [f"{'Deleted' if words else 'Would be deleted'}, at least {megabytes(room)}:", *(gone or ["- nothing"]), "", *(["Only in part, or not at all, because of an error:", *in_part, ""] if in_part else []),
              "Stays:", *(stays or ["- nothing"]), "", "Before and after:", *(f"- {what}: {before[what]}, then {after[what]}" for what in before), "", NOT_SEEN]
     print("\n".join(map(printable, lines)))
     return 0
@@ -133,7 +134,7 @@ def why_worktree_stays(repository: Path, worktree: dict, pulls: dict) -> str:
         return "its branch and its last commit are not those of a pull request"
     if waiting := [pull["url"] for pull in own if pull["state"] != "merged"]:
         return f"its pull request {waiting[0]} is not merged"
-    if mem.main_repository(path) != repository:
+    if mem.main_repository(path) != repository or Path(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")) != repository / ".git":
         return "its .git leads to another repository"
     if changed := git(path, "status", "--porcelain", "--untracked-files=all", "--ignored"):
         return f"it holds changed or new files, those that git ignores included: {mem.one_line(changed)}"
@@ -197,7 +198,7 @@ def process_in(folder: Path) -> str:
         with contextlib.suppress(OSError):  # it ended, or belongs to another account
             place = os.readlink(process / "cwd")
             words = (process / "cmdline").read_bytes().decode("utf-8", "replace").split("\0")
-            seen += [place, *words, *(os.path.realpath(os.path.join(place, word)) for word in words)]
+            seen += [place, *words, *(form(os.path.join(place, word)) for word in words for form in (os.path.normpath, os.path.realpath))]
             for file in (process / "fd").iterdir():
                 with contextlib.suppress(OSError):  # it was closed in the meantime
                     seen.append(os.readlink(file))
@@ -246,11 +247,12 @@ def delete(folder: Path, chats: list) -> str:
 # --- the numbers ---
 
 def size_of(path: Path) -> int:
-    """The room that it takes on the disk, as far as it can be seen. Others work meanwhile, and a file may be gone again."""
+    """The room that is free once it is gone. A file with a second name somewhere, such as in a clone, is left out. Others work meanwhile, and one may be gone again."""
     size = 0
     for name in (path, *(os.path.join(place, name) for place, folders, files in os.walk(path) for name in (*folders, *files))):
         with contextlib.suppress(OSError):
-            size += os.lstat(name).st_blocks * 512
+            info = os.lstat(name)
+            size += info.st_blocks * 512 if info.st_nlink == 1 or stat.S_ISDIR(info.st_mode) else 0
     return size
 
 
