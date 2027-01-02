@@ -33,6 +33,7 @@ NOT_SYNCED = "GitHub: nothing was synced"
 ORDER_NOT_SAVED = "The new order was not saved on GitHub, and the next sync takes the one that stands there. Run next again"
 SYNC_LOCK_SECONDS = 600  # a sync that broke off must not stop the next ones for good
 LISTED_CHARS = 400
+START_WAIT_SECONDS = 4.5  # a new chat waits less than 5 seconds for what the other teams recorded
 PUSH_WAIT_SECONDS = 60  # what was written while another chat pushed must not wait for the next turn
 
 
@@ -727,9 +728,29 @@ def not_pushed(root: Path) -> Path:
     return own_folder(root) / "local" / "not-pushed.txt"
 
 
-def push_memory(root: Path, adds_team: bool = False) -> "list | None":
+def not_pushed_lines(root: Path) -> list:
+    return read_file(not_pushed(root)).splitlines() if not_pushed(root).is_file() else []
+
+
+def not_told(root: Path) -> Path:
+    return own_folder(root) / "local" / "not-told.part"  # the end says that it stays on this computer
+
+
+def untold_lines(root: Path) -> list:
+    """What the start of a chat found after it had stopped waiting. Whoever asks has to tell it, because it is gone after this."""
+    mine = not_told(root).with_name(f"{not_told(root).name}.{random_part()}.part")
+    try:
+        os.replace(not_told(root), mine)
+    except (FileNotFoundError, PermissionError):  # the second one is Windows, while it is written
+        return []
+    lines = read_file(mine).splitlines()
+    mine.unlink()
+    return lines
+
+
+def push_memory(root: Path, adds_team: bool = False, only_takes: bool = False) -> "list | None":
     """Returns a line for each thing that is not on GitHub, and what is new among them is known by the file they are kept in. None: another chat pushes."""
-    lock, wait = own_folder(root) / "local" / "push.lock", PUSH_WAIT_SECONDS
+    lock, wait = own_folder(root) / "local" / "push.lock", START_WAIT_SECONDS if only_takes else PUSH_WAIT_SECONDS
     while not take_lock(lock):
         if wait <= 0:
             return None
@@ -738,8 +759,18 @@ def push_memory(root: Path, adds_team: bool = False) -> "list | None":
         if not is_shared(root):  # `move --back` took the folder away meanwhile
             return []
     try:
-        lines = load("share").send(root / NEW_FOLDER, own_folder(root).name, (lambda there: add_team(root, there)) if adds_team else None)
+        if not adds_team:  # by hand it takes the time it needs
+            github().start_clock()
+        share, memory, team = load("share"), root / NEW_FOLDER, own_folder(root).name
+        if only_takes:
+            known = not_pushed_lines(root)
+            new = [line for line in share.receive(memory, team) if line not in known]
+            lines = [*known, *new]
+        else:
+            lines = share.send(memory, team, (lambda there: add_team(root, there)) if adds_team else None)
         replace_file(not_pushed(root), "".join(f"{line}\n" for line in lines))
+        if only_takes and new:
+            replace_file(not_told(root), "".join(f"{line}\n" for line in [*untold_lines(root), *new]))
         return lines
     finally:
         lock.unlink(missing_ok=True)
@@ -755,9 +786,28 @@ def push_after_turn(event: dict, root: Path, project: Path) -> str:
     """In the background. Claude Code gives the line to the chat with its next message; the same one is not said again before the next chat starts."""
     if not is_shared(root):
         return ""
-    before = read_file(not_pushed(root)) if not_pushed(root).is_file() else ""
-    new = [line for line in push_memory(root) or [] if line not in before.splitlines()]
+    before, lines = not_pushed_lines(root), push_memory(root)
+    if lines is None:
+        lines = [f"Nothing was pushed at the end of this turn, because another chat was at it for more than {PUSH_WAIT_SECONDS} seconds. The next turn tries again"]
+    new = dict.fromkeys([*untold_lines(root), *(line for line in lines if line not in before)])
     return json.dumps({"systemMessage": "\n".join(["The memory and its private repository:", *new])}) if new else ""
+
+
+def take_for_start(event: dict, root: Path, project: Path) -> str:
+    """Nobody hears its words: what a chat has to know goes into files, and when it fails, the end of the turn fails too and says why."""
+    push_memory(root, only_takes=True)
+    return ""
+
+
+def wait_for_news(event: dict) -> None:
+    """In a process of its own, which goes on when it takes longer, until its time is over. So it frees its lock, and the next chat has what it took."""
+    import subprocess  # slow to load, and every hook starts a new process
+    command = [sys.executable, "-I", "-S", "-X", "utf8", __file__, "hook", "take"]
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        process.communicate(json.dumps(event).encode("utf-8"), timeout=START_WAIT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
 
 
 # --- what a chat is told ---
@@ -804,7 +854,7 @@ def digest(root: Path) -> str:
         *lines_for("Task documents with a state that is not known", unknown),
         "These are titles only. Open the record before relying on one.",
         *moving_lines(root),
-        *(read_file(not_pushed(root)).splitlines()[:SHOWN_ITEMS] if not_pushed(root).is_file() else []),
+        *not_pushed_lines(root)[:SHOWN_ITEMS],
         "Record with the memory:record skill, at once: a decision that also affects others, a change after it was checked, and a handoff before you stop and someone else continues.",
         f"Records are written in {language}. Replies to the user are in the user's language.",
     ])
@@ -829,7 +879,10 @@ def earlier_in_this_chat(root: Path, session: str) -> str:
 def on_session_start(event: dict, root: Path, project: Path) -> str:
     notes = ["The memory folder was created just now."] if create_folder(root) else []
     notes.append(connect_builtin_memory(root, project, event.get("transcript_path", "")))
-    text = digest(root)
+    if event.get("source") in ("startup", "clear") and is_shared(root):  # a chat that goes on has the end of its last turn and of its next one for it
+        wait_for_news(event)
+    untold, text = untold_lines(root), digest(root)
+    notes += [line for line in untold if line not in text]
     if event.get("source") in ("resume", "compact"):
         text += earlier_in_this_chat(root, event["session_id"])
     text = "\n".join([text, *filter(None, notes)])
@@ -868,9 +921,10 @@ def on_stop(event: dict, root: Path, project: Path) -> str:
 
 HOOKS = {"SessionStart": on_session_start, "SubagentStart": on_subagent_start, "SubagentStop": on_subagent_stop,
          "PostCompact": on_post_compact, "Stop": on_stop}
+BACKGROUND = {"push": push_after_turn, "take": take_for_start}
 
 
-def run_hook(is_push: bool) -> None:
+def run_hook(task: str) -> None:
     try:
         event = json.load(io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8"))
         project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event["cwd"]).resolve()
@@ -879,7 +933,7 @@ def run_hook(is_push: bool) -> None:
             return
         if event["hook_event_name"] != "SessionStart" and not has_memory(root):
             return
-        output = (push_after_turn if is_push else HOOKS[event["hook_event_name"]])(event, root, project)
+        output = (BACKGROUND.get(task) or HOOKS[event["hook_event_name"]])(event, root, project)
         if output:
             print(output)
     except Exception as error:
@@ -1179,10 +1233,10 @@ def parse_arguments(arguments: list) -> "argparse.Namespace":
     listing = commands.add_parser("list", help="titles, newest first")
     listing.add_argument("kind", choices=[*KINDS, "task"])
     listing.add_argument("--all", action="store_true", help="also replaced decisions, closed handoffs and finished tasks")
-    repository = commands.add_parser("repository", help="once for the project, when the tasks are not in the repository of the project folder: name the one they are in")
+    repository = commands.add_parser("repository", help="once on each computer, when the tasks are not in the repository of the project folder: name the one they are in")
     repository.add_argument("address", help="its full address, such as https://github.com/owner/name")
     share = commands.add_parser("share", help="push the memory to its private repository now, and say what is not there")
-    share.add_argument("address", nargs="?", help="once on each computer: the full address of the private repository of this project, which is empty or holds its memory. From then on every turn takes and pushes in the background")
+    share.add_argument("address", nargs="?", help="once on each computer: the full address of the private repository of this project, which is empty or holds its memory. From then on the start of a new chat takes, and every turn takes and pushes in the background")
     commands.add_parser("folders", help="once, after an update from a version before 0.4.0: move each task document into a folder of its own")
     move = commands.add_parser("move", help=f"once, after an update from a version before 0.5.0: bring the memory from {OLD_FOLDER} to {NEW_FOLDER}. Chats may stay open")
     move.add_argument("--back", action="store_true", help=f"bring it back to {OLD_FOLDER}, with what was written since. Then install the version from before")
@@ -1200,7 +1254,7 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     if sys.argv[1:2] == ["hook"]:
-        run_hook(is_push=sys.argv[2:] == ["push"])
+        run_hook("".join(sys.argv[2:]))
         return 0
     options = parse_arguments(sys.argv[1:])
     try:

@@ -4,7 +4,7 @@ Nothing is merged, because every file has one team that writes it. A push is one
 team that were searched in the same run. So nothing gets there unsearched, also not what somebody committed in the folder by hand.
 What comes from there is from outside, whatever it says about itself: git only fetches it, and each file is checked before it is written. A record that is here
 is never changed by it.
-Standard library only. Loaded by the `share` command and by a hook in the background, never by a hook that a chat waits for."""
+Standard library only. Loaded by the `share` command and by hooks in processes of their own: one after each turn, and one at the start of a new chat, which only takes."""
 import hashlib
 import json
 import os
@@ -20,6 +20,7 @@ import issues
 from mem import parse
 
 BRANCH, PUSHED = "refs/heads/main", "refs/memory/pushed"  # the second one is the last commit that this component pushed or took
+FETCHED = "refs/memory/fetched"  # git moves it when everything of the commit has arrived
 LEFT_LOCK_SECONDS = 60  # of a git that was killed
 STAYS_HERE = ("here.txt", "**/*.part", "teams/*/local/chats/**",  # the last answers: they change with every turn
               *(f"teams/*/local/{name}" for name in ("*.lock", "last-sync", "imported.json", "not-pushed.txt")))
@@ -37,6 +38,7 @@ SHARED = {"record_language": re.compile(r"[^\W\d_]{2,30}"), TASKS: re.compile(r"
 ONCE = (SETTINGS, ".gitignore", ".gitattributes")  # go up as they are only while they are not there
 TRIES = 3  # another team was faster
 MESSAGE = "Memory of the team "
+BY_HAND = "Pushed by hand, and taken out of the newest version: "
 NOT_NOW = "this computer could not write or delete it. The next turn tries again"
 PLACEHOLDER = r"(<[^>\n]{0,200}>|\[[^]\n]{0,200}\]|\$\{[^}\n]{0,200}\}|\$\([^)\n]{0,200}\)|\$(?-i:[A-Z][A-Z0-9_]*)|\.\.\.)(?=$|[\s\"'`*,;|.)<@\\])"
 VALUE = rf"(?![\"'`*\\]|{PLACEHOLDER})"  # a placeholder counts only when nothing comes after it
@@ -82,7 +84,7 @@ def run_git(folder: Path, *arguments: str, text: bytes = b"") -> bytes:
     environment.update({f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER") for what, value in (("NAME", "memory"), ("EMAIL", "memory@localhost"))})
     command = [programs["git"], "-c", "credential.helper=", "-c", f'credential.helper=!"{Path(programs["gh"]).as_posix()}" auth git-credential', *arguments]
     try:
-        result = subprocess.run(command, cwd=folder, env={**environment, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"}, input=text, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
+        result = issues.run_program(command, 240, text, cwd=folder, env={**environment, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"})
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ShareError(f"git did not answer: {error}")
     if result.returncode:
@@ -157,15 +159,16 @@ def last_commit(folder: Path, address: str) -> str:
 
 
 def is_here(folder: Path, commit: str) -> bool:
-    return bool(answer(folder, "cat-file", "-t", commit))
+    """With all its files. A fetch that was stopped leaves the commit alone, and then no name leads to it."""
+    return bool(answer(folder, "for-each-ref", "--points-at", commit, FETCHED, PUSHED, BRANCH))
 
 
 def refuse_another_project(folder: Path, repository: dict, theirs: str, team: str) -> None:
     """A commit that goes on from what this folder pushed or took needs no more. Any other one has to be of a project with the same tasks, and that is asked before anything is taken."""
     address, last = repository["url"], answer(folder, "rev-parse", "-q", "--verify", PUSHED) or answer(folder, "rev-parse", "-q", "--verify", BRANCH)  # the second one after a clone
     if last and not is_here(folder, theirs):
-        git(folder, "fetch", "-q", "--no-tags", address, BRANCH)
-    if answer(folder, "merge-base", last, theirs) if last else is_here(folder, theirs):
+        git(folder, "fetch", "-q", "--no-tags", address, f"+{BRANCH}:{FETCHED}")
+    if answer(folder, "merge-base", last, theirs) if last else answer(folder, "cat-file", "-t", theirs):  # without `last`, one that is here was made here, or was let in before
         return
     ask, place = ("api", "--hostname", repository["host"]), f"repos/{repository['name']}/contents"
     try:
@@ -215,25 +218,42 @@ def same_name(team: str) -> str:
     return re.sub(r"[_-]", "", team.upper().casefold())
 
 
+def own_address(folder: Path) -> str:
+    """The repository of this folder, after what a git that was killed left here is removed."""
+    project, address = (git(folder, "config", name).decode().strip() for name in ("memory.project", "memory.address"))
+    if os.path.normcase(project) != os.path.normcase(folder.parent.as_posix()):
+        raise ShareError(f"the project was in {project} when it was connected. When it was moved, connect it again with the same address: share <address>. "
+                         f"When this is a copy, delete {(folder / '.git').as_posix()}, because each project has a repository of its own")
+    for lock in (folder / ".git").rglob("*.lock"):
+        if time.time() - lock.stat().st_mtime > LEFT_LOCK_SECONDS:
+            lock.unlink()
+    return address
+
+
+def fetch(folder: Path, address: str, team: str) -> str:
+    """The last commit there, which is here after this. Empty when nothing was pushed yet. Each time, GitHub is asked first whether the repository is private."""
+    repository, theirs = private_repository(folder, address), last_commit(folder, address)
+    if theirs:
+        refuse_another_project(folder, repository, theirs, team)
+        if not is_here(folder, theirs):
+            git(folder, "fetch", "-q", "--no-tags", address, f"+{BRANCH}:{FETCHED}")
+    return theirs
+
+
+def receive(folder: Path, team: str) -> list:
+    """Takes what the other teams pushed, and pushes nothing. Returns what a chat has to hear about it."""
+    theirs = fetch(folder, own_address(folder), team)
+    return [line for line in take(folder, theirs, team)[0] if not line.startswith(BY_HAND)] if theirs else []  # only a push takes that out, and says it
+
+
 def send(folder: Path, team: str, add_team: "Callable | None" = None) -> list:
     """Takes what the other teams pushed, and pushes what changed here. Returns a line for each thing that is not on GitHub now, the most important one first.
     `add_team` gets the team of each record that is there, before the first one is taken."""
     lines, news, is_whole = [], [], True
     try:
-        project, address = (git(folder, "config", name).decode().strip() for name in ("memory.project", "memory.address"))
-        if os.path.normcase(project) != os.path.normcase(folder.parent.as_posix()):
-            raise ShareError(f"the project was in {project} when it was connected. When it was moved, connect it again with the same address: share <address>. "
-                             f"When this is a copy, delete {(folder / '.git').as_posix()}, because each project has a repository of its own")
-        for lock in (folder / ".git").rglob("*.lock"):
-            if time.time() - lock.stat().st_mtime > LEFT_LOCK_SECONDS:
-                lock.unlink()
+        address = own_address(folder)
         for left in reversed(range(TRIES)):
-            repository = private_repository(folder, address)  # asked in every turn, before anything is taken and again right before a push
-            theirs, changes = last_commit(folder, address), b""
-            if theirs:
-                refuse_another_project(folder, repository, theirs, team)
-                if not is_here(folder, theirs):
-                    git(folder, "fetch", "-q", "--no-tags", address, BRANCH)
+            theirs, changes = fetch(folder, address, team), b""
             if add_team:
                 there = teams_there(folder, theirs, {name: blob for mode, blob, name in files_there(folder, theirs, *RECORDS) if mode in FILES}) if theirs else {}
                 add_team({name: other for name, other in there.items() if TEAM.fullmatch(other)})
@@ -245,7 +265,7 @@ def send(folder: Path, team: str, add_team: "Callable | None" = None) -> list:
             if theirs and tree == git(folder, "rev-parse", f"{theirs}^{{tree}}").decode().strip():
                 break
             theirs = git(folder, "commit-tree", tree, *(["-p", theirs] if theirs else []), "-m", f"{MESSAGE}{team}").decode().strip()
-            url = private_repository(folder, address)["url"]
+            url = private_repository(folder, address)["url"]  # asked again, because the search took time
             try:
                 git(folder, "push", "-q", "--no-verify", "--no-follow-tags", url, f"{theirs}:{BRANCH}")  # the hook of the harness keeps everybody else away from main
                 break
@@ -263,11 +283,11 @@ def take(folder: Path, theirs: str, team: str) -> tuple:
     """Writes what the other teams pushed, and only what has the form that this component gives it. Returns lines, what has to change in the repository besides the files of this team,
     and whether every text that may come is here."""
     last = answer(folder, "rev-parse", "-q", "--verify", PUSHED) or git(folder, "mktree").decode().strip()
-    lines, changes = take_settings(folder, last, theirs)
     refused = {}  # the names for each reason
     missing = [entry for entry in files_there(folder, theirs, *RECORDS) if not os.path.lexists(folder / entry[2])]  # in every turn, so that one that is right later still comes
     contents = read_blobs(folder, [blob for mode, blob, _ in missing if mode in FILES], RECORD_BYTES)
     for mode, blob, name in missing:
+        issues.check_time()
         reason = why_not(name, mode, contents.get(blob, b""), team)
         try:
             if not reason and not write(folder, name, contents[blob]):
@@ -282,6 +302,7 @@ def take(folder: Path, theirs: str, team: str) -> tuple:
     contents = {**read_blobs(folder, [blob for _, mode, _, blob, name, _ in changed if mode in FILES and name not in own], TEXT_BYTES), **read_blobs(folder, [*own.values()])}
     by_hand, by_problem, is_whole = b"", {}, True  # the first one is what was pushed past the search
     for _, mode, _, blob, name, before in changed:
+        issues.check_time()
         content = contents.get(blob, b"")
         if mode in FILES and is_of(team, name, content) and (problem := secret_in(text_of(name, content))):
             by_problem.setdefault(problem, []).append(without_value(name, text_of(name, content)))
@@ -298,9 +319,10 @@ def take(folder: Path, theirs: str, team: str) -> tuple:
                 is_whole = False
         elif mode != MISSING and name.startswith("teams/") and not is_of(team, name, content) and name.lower().endswith(".md"):
             refused.setdefault("no text of another team may have this name", []).append(name)
+    lines, changes = take_settings(folder, last, theirs)  # last, because a change that was taken is not found again, and what breaks off before says nothing
     if is_whole and not by_hand:  # else the next turn has to find them again
         git(folder, "update-ref", PUSHED, theirs)
-    lines += [f"Pushed by hand, and taken out of the newest version: {counted(names)} {problem}" for problem, names in by_problem.items()]
+    lines += [f"{BY_HAND}{counted(names)} {problem}" for problem, names in by_problem.items()]
     return [*lines, *(f"Not taken from the private repository: {counted(names)}: {reason}" for reason, names in refused.items())], changes + by_hand, is_whole
 
 
@@ -463,6 +485,7 @@ def collect(folder: Path, base: str, team: str, changes: bytes) -> tuple:
     there = teams_there(folder, base, {name: old_blob for old_mode, mode, old_blob, _, name, _ in changed if old_mode in FILES and mode in FILES and name.startswith(RECORDS)})
     lines, back, without_team, of_others = [], b"", [], []
     for old_mode, mode, _, blob, name, before in changed:
+        issues.check_time()
         content = contents.get(blob, b"")
         text, is_record, problem = text_of(name, content), name.startswith(RECORDS), ""
         goes_up = (mode in FILES or not is_record) and is_of(team, name, content) and there.get(name, team) == team or name in ONCE and old_mode == MISSING or mode == MISSING and name in in_the_way  # a record is never deleted there
@@ -505,8 +528,11 @@ def read_blobs(folder: Path, names: list, limit: int = 0) -> dict:
 
 
 def secret_in(text: str) -> str:
-    kind = next((kind for kind, pattern in SECRETS.items() if pattern.search(text)), "")
-    return f"holds what looks like {kind}. Take it out of the file and of its name, and change it where it is used" if kind else ""
+    for kind, pattern in SECRETS.items():
+        issues.check_time()
+        if pattern.search(text):
+            return f"holds what looks like {kind}. Take it out of the file and of its name, and change it where it is used"
+    return ""
 
 
 def without_value(name: str, text: str) -> str:
