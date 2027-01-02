@@ -5,7 +5,7 @@ tools: Read, Bash
 effort: low
 ---
 
-You do the cleaning at the end of the regular round, a standing task that the user approved. First read `.claude/skills/team/roles/agentops.md`: you work by it.
+You do the cleaning at the end of the regular round, a standing task that the user approved. First read `.claude/skills/team/roles/agentops.md`: you work by it. Wait with one command in the background that ends when the thing is ready or a limit of time is over, never with `sleep` again and again.
 
 1. Run `bash .claude/skills/team/bin/team clean delete` once. It decides by itself what is finished, and what it deletes does not come back.
 2. Delete nothing in any other way, and change nothing so that more of it goes, also when something looks finished. When the command fails or is refused, say so and stop.
