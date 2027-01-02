@@ -1,8 +1,6 @@
 # Models and levels of thinking
 
-A level belongs to the model beside it. The same word on another model is not the same level. Opus 5.6 stands wherever no source shows that a cheaper model does the work as well, and no model above it is used.
-
-Use a model other than the one of a chat in an agent or in a new chat. A switch in a long chat reads all of it again without the cache, and that costs more than a short job saves.
+A level belongs to the model beside it. No model above Opus 5.6 is used.
 
 ## Work
 Team Lead names the level and the model of the row in every brief, and does not ask the user about them. When two rows fit, take the one with the stronger model, and on the same model the higher level.
@@ -19,7 +17,7 @@ Team Lead names the level and the model of the row in every brief, and does not 
 | Check security, or solve what a try at high did not solve | xhigh | Opus 5.6 | The answer lies in cases that nobody named | Medium for security. The rest: judgement |
 
 ## Roles
-The level and the model of a chat that has no brief. That all of them stay on Opus 5.6 is a decision of the user, and no source measures a role. A member that gets work from the user directly takes the row of that work.
+The level and the model of a chat that has no brief. A member that gets work from the user directly takes the row of that work.
 
 | Role | Level | Model | Why |
 |---|---|---|---|
@@ -52,6 +50,6 @@ For an agent, and for one step to the next model. The order is Haiku, Sonnet, Op
 
 | Model | Level |
 |---|---|
-| Opus 5.6 | low for one known step, medium for something new from a clear brief, high for the rest |
-| Sonnet 5.6 | medium for one known step or something new from a clear brief, high for the rest |
+| Opus 5.6 | low for one known step, medium for something new from a clear brief |
+| Sonnet 5.6 | The level of the row of the work |
 | Haiku 5.5 | medium for a short and clear job. high for a check against a text, a longer job, or facts from sources. For more than high, take Sonnet 5.6 |
