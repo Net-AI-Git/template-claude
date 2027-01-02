@@ -39,6 +39,7 @@ The level and the model of a chat that has no brief. A member that gets work fro
 | Agent | Level | Why |
 |---|---|---|
 | `team:qa`, `team:customer` | high | Check a result |
+| `team:reader`, on Opus 5.6 | high | Reads a text as its reader |
 | `memory:docs`, `team:harness-review` | high | Look for contradictions |
 | `team:context-engineer` | high | Finds facts in many sources, and runs trials |
 | `team:cleaner` | low | Runs one command, which decides by itself what goes |

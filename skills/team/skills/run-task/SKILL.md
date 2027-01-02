@@ -23,7 +23,7 @@ Skip every step the task does not need, and say which. More than one member on a
 2. **Facts**, only when one is missing: AI Researcher. **Ground truth**, only when the task needs it: GT creates it before the build, and not the member that builds. A new set needs no approval of the user.
 3. **Structure**, only when the change touches it: Software Architect.
 4. **Build:** AI Engineer, on a branch in a separate worktree. For the code of a service it is `.claude/worktrees/<name>`, with no slash in the name: anywhere else the rules of the project do not load. A change to the harness (instructions, rules, skills, agents, hooks, settings) goes to Harness Engineer, who is also asked before one is planned. Two engineers work at once only on different files.
-   **Before the check:** Simplifier, for every pull request, and again when fixes were added after a check. You decide what is taken out, and the engineer does it.
+   **Before the check:** Simplifier, for every pull request, and again when fixes were added after a check. You decide what is taken out, and the engineer does it. A document for a person goes first to `team:reader`, see below.
 5. **Check:** `team:qa` against the conditions, and at the same time Security, for every pull request. `team:customer` after them, when there is a real recipient.
 6. **Merge and tag:** see below.
 7. **Install and close:** directly after each merge, see below. See that the decision, the change and the closed handoff were recorded, and ask the member who did the work for one that is missing.
@@ -31,12 +31,13 @@ Skip every step the task does not need, and say which. More than one member on a
 Project Manager joins in long work, and keeps the list of versions in all work.
 
 ## The agents that you start
-You start them, in the background, and each piece of work gets a new one that starts from nothing. A member that wants a check asks you.
+You start them, all but `team:reader`, in the background, and each piece of work gets a new one that starts from nothing. A member that wants a check asks you.
 
 - **The brief of `team:qa`** holds the conditions word for word from the task document, the branch and the commit, the folder of the task in `tests/tmp/`, how to run the result, and how many trials with a real chat it may start. It does not say who built it or what they say about it, and it does not name the pull request, whose description is theirs.
 - **A re-check of the same work** goes on with the same agent, so that it knows its findings: send it the new commit with SendMessage, by its id. Write the id into the task document when you start it, because a compaction can take it from you.
 - **Its report** is the check of the commit that it names, and of no later one.
 - **`team:customer`** gets the result and the card, and nothing else but the folder of the task in `tests/tmp/` and the number of trials. What the card does not say, you ask the user. A finding that rests only on a line marked as assumed does not stop the work. After a real delivery, send Product Manager what the recipient said.
+- **`team:reader`** is a fixed step for every document that goes to a person outside the team, and for every one that the user keeps or passes on. Messages and status reports do not get it. When the document is written, and before it goes to `team:qa`, to `team:customer` or to that person, its writer starts two readers at the same time. After a repair, one new reader reads it. Two rounds are the limit. `team:reader` says whether its reader understands the text, and `team:customer` whether the recipient would send the result back.
 - **`memory:docs`** gets the records that the task names, or the whole memory.
 - **`team:context-engineer`** runs in the regular round. Start it in between when an agent lacked something or seems to hold too much, with the case and the records that settle what the agents hold. Before its proposal to take out or shorten something goes to the user, `team:qa` checks the results of its comparison runs. The brief does not say what was compared, or which result comes from which copy. After the report of `team:qa` run `context used <id of that team:qa agent>` of the team component. The command counts `team:context-engineer` by itself.
 
