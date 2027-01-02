@@ -25,7 +25,7 @@ Teams on several computers can share the Issues of one repository. Give each tea
 ## The roles
 Team Lead, AI Researcher, Software Architect, AI Engineer, Harness Engineer, AgentOps, GT, Product Manager, Project Manager, Simplifier, Security, Task Manager. Another member of a role gets a number, such as `AI Engineer 2`.
 
-Some jobs have no chat. Team Lead starts an agent for each piece of work: `team:qa` checks a result, `team:customer` looks at it as the person who receives it, and `memory:docs` tidies the memory. `team:reader` reads a document as the person it is written for and says what is not clear, and the member who wrote the document starts it. A team from before version 0.3.23 still has chats for these three. They get no work any more, and you can close them. `team:context-engineer` measures what each chat and agent holds in its context, in the regular round and when Team Lead calls it, and proposes what to take out or add.
+Some jobs have no chat. Team Lead starts an agent for each piece of work: `team:qa` checks a result, `team:customer` looks at it as the person who receives it, and `memory:docs` tidies the memory. A team from before version 0.3.23 still has chats for these three. They get no work any more, and you can close them. `team:reader` reads a document as the person it is written for and says what is not clear, and the member who wrote the document starts it. `team:context-engineer` measures what each chat and agent holds in its context, in the regular round and when Team Lead calls it, and proposes what to take out or add.
 
 Task Manager is the chat where you enter tasks, update them, set their order and ask where they stand. It starts no work: approve a task in the chat of Team Lead.
 
