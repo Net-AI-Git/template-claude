@@ -4,7 +4,7 @@ Nothing is merged, because every file has one team that writes it. A push is one
 team that were searched in the same run. So nothing gets there unsearched, also not what somebody committed in the folder by hand.
 What comes from there is from outside, whatever it says about itself: git only fetches it, and each file is checked before it is written. A record that is here
 is never changed by it.
-Standard library only. Loaded by the `share` command and by a hook in the background, never by a hook that a chat waits for."""
+Standard library only. Loaded by the `share` command and by hooks in processes of their own: one after each turn, and one at the start of a new chat, which only takes."""
 import hashlib
 import json
 import os
@@ -37,6 +37,7 @@ SHARED = {"record_language": re.compile(r"[^\W\d_]{2,30}"), TASKS: re.compile(r"
 ONCE = (SETTINGS, ".gitignore", ".gitattributes")  # go up as they are only while they are not there
 TRIES = 3  # another team was faster
 MESSAGE = "Memory of the team "
+BY_HAND = "Pushed by hand, and taken out of the newest version: "
 NOT_NOW = "this computer could not write or delete it. The next turn tries again"
 PLACEHOLDER = r"(<[^>\n]{0,200}>|\[[^]\n]{0,200}\]|\$\{[^}\n]{0,200}\}|\$\([^)\n]{0,200}\)|\$(?-i:[A-Z][A-Z0-9_]*)|\.\.\.)(?=$|[\s\"'`*,;|.)<@\\])"
 VALUE = rf"(?![\"'`*\\]|{PLACEHOLDER})"  # a placeholder counts only when nothing comes after it
@@ -215,25 +216,42 @@ def same_name(team: str) -> str:
     return re.sub(r"[_-]", "", team.upper().casefold())
 
 
+def own_address(folder: Path) -> str:
+    """The repository of this folder, after what a git that was killed left here is removed."""
+    project, address = (git(folder, "config", name).decode().strip() for name in ("memory.project", "memory.address"))
+    if os.path.normcase(project) != os.path.normcase(folder.parent.as_posix()):
+        raise ShareError(f"the project was in {project} when it was connected. When it was moved, connect it again with the same address: share <address>. "
+                         f"When this is a copy, delete {(folder / '.git').as_posix()}, because each project has a repository of its own")
+    for lock in (folder / ".git").rglob("*.lock"):
+        if time.time() - lock.stat().st_mtime > LEFT_LOCK_SECONDS:
+            lock.unlink()
+    return address
+
+
+def fetch(folder: Path, address: str, team: str) -> str:
+    """The last commit there, which is here after this. Empty when nothing was pushed yet. Each time, GitHub is asked first whether the repository is private."""
+    repository, theirs = private_repository(folder, address), last_commit(folder, address)
+    if theirs:
+        refuse_another_project(folder, repository, theirs, team)
+        if not is_here(folder, theirs):
+            git(folder, "fetch", "-q", "--no-tags", address, BRANCH)
+    return theirs
+
+
+def receive(folder: Path, team: str) -> list:
+    """Takes what the other teams pushed, and pushes nothing. Returns what a chat has to hear about it."""
+    theirs = fetch(folder, own_address(folder), team)
+    return [line for line in take(folder, theirs, team)[0] if not line.startswith(BY_HAND)] if theirs else []  # only a push takes that out, and says it
+
+
 def send(folder: Path, team: str, add_team: "Callable | None" = None) -> list:
     """Takes what the other teams pushed, and pushes what changed here. Returns a line for each thing that is not on GitHub now, the most important one first.
     `add_team` gets the team of each record that is there, before the first one is taken."""
     lines, news, is_whole = [], [], True
     try:
-        project, address = (git(folder, "config", name).decode().strip() for name in ("memory.project", "memory.address"))
-        if os.path.normcase(project) != os.path.normcase(folder.parent.as_posix()):
-            raise ShareError(f"the project was in {project} when it was connected. When it was moved, connect it again with the same address: share <address>. "
-                             f"When this is a copy, delete {(folder / '.git').as_posix()}, because each project has a repository of its own")
-        for lock in (folder / ".git").rglob("*.lock"):
-            if time.time() - lock.stat().st_mtime > LEFT_LOCK_SECONDS:
-                lock.unlink()
+        address = own_address(folder)
         for left in reversed(range(TRIES)):
-            repository = private_repository(folder, address)  # asked in every turn, before anything is taken and again right before a push
-            theirs, changes = last_commit(folder, address), b""
-            if theirs:
-                refuse_another_project(folder, repository, theirs, team)
-                if not is_here(folder, theirs):
-                    git(folder, "fetch", "-q", "--no-tags", address, BRANCH)
+            theirs, changes = fetch(folder, address, team), b""
             if add_team:
                 there = teams_there(folder, theirs, {name: blob for mode, blob, name in files_there(folder, theirs, *RECORDS) if mode in FILES}) if theirs else {}
                 add_team({name: other for name, other in there.items() if TEAM.fullmatch(other)})
@@ -245,7 +263,7 @@ def send(folder: Path, team: str, add_team: "Callable | None" = None) -> list:
             if theirs and tree == git(folder, "rev-parse", f"{theirs}^{{tree}}").decode().strip():
                 break
             theirs = git(folder, "commit-tree", tree, *(["-p", theirs] if theirs else []), "-m", f"{MESSAGE}{team}").decode().strip()
-            url = private_repository(folder, address)["url"]
+            url = private_repository(folder, address)["url"]  # asked again, because the search took time
             try:
                 git(folder, "push", "-q", "--no-verify", "--no-follow-tags", url, f"{theirs}:{BRANCH}")  # the hook of the harness keeps everybody else away from main
                 break
@@ -300,7 +318,7 @@ def take(folder: Path, theirs: str, team: str) -> tuple:
             refused.setdefault("no text of another team may have this name", []).append(name)
     if is_whole and not by_hand:  # else the next turn has to find them again
         git(folder, "update-ref", PUSHED, theirs)
-    lines += [f"Pushed by hand, and taken out of the newest version: {counted(names)} {problem}" for problem, names in by_problem.items()]
+    lines += [f"{BY_HAND}{counted(names)} {problem}" for problem, names in by_problem.items()]
     return [*lines, *(f"Not taken from the private repository: {counted(names)}: {reason}" for reason, names in refused.items())], changes + by_hand, is_whole
 
 
