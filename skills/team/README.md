@@ -51,7 +51,7 @@ Everything else stays, and so does everything when GitHub does not answer. The r
 | Team Lead and Task Manager cannot edit files outside `_team/` and the plans folder | Team Lead does not change files through shell commands either |
 | A chat keeps its role after compaction and when it is opened again. When the hook that gives it was cancelled, the chat gets its role with its next message, or its first tool call is refused and brings it | No work without an approved task |
 | Every message to a member comes with a reminder of the language of the chats | Files and records stay in the language of the records |
-| A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level in every brief, and a member moves one level by itself |
+| A chat runs at the level of thinking that it set, and before that at the one of its role | Team Lead names a level and a model in every brief, and a member moves one step by itself |
 
 The component never changes permissions. Without a rule in the project's settings, nothing stops a merge into the main branch except the role text.
 
@@ -63,7 +63,7 @@ The component never changes permissions. Without a rule in the project's setting
 | `skills/` | `team:recruit` and `team:run-task`, used by Team Lead |
 | `hooks/` | What runs when. `register.js` is the part about the question window, `clock.js` looks once a minute at what is due, `level.js` is the part about the level of thinking, and `claude plugin test <this folder>` checks all three |
 | `workflows/` | `team:night-round`, the regular round. A new step is one more entry in its list |
-| `levels.md` | The level of thinking for each kind of work, role and agent. `levels-sources.md` says where each row comes from |
+| `levels.md` | The level of thinking and the model for each kind of work and role, and the level of each agent. `levels-sources.md` says where each row comes from |
 | `customer-card.md` | An empty card. The filled one is project data, in the plans folder |
 | `_team/teams/<team>/team/` in the project | One small file for each member: name, role, chat. `language.txt`: the language of the chats. `name.txt`: the name of the team. `harness-review.txt`: the start of the last round with a harness review, and the version it reviewed. `round.txt`: when the last regular round started. `context.json`: what everybody held in each round, the comparison runs, and the changes that were installed. `morning.txt`: the day of the last morning message. `chat-suffix.txt`, written by hand: what follows every chat name, such as `2` for `Security (my-project) 2` |
 
@@ -81,6 +81,7 @@ Delete this folder, and `_team/teams/<team>/team/`. Memory goes on without it. T
 - Opening tabs works in VS Code. Anywhere else, open a chat and write `Team role: <name>` as its first message.
 - Not following that Stop hook needs Claude Code 2.1.287 or newer, and it does not work on an account of an organization: there Claude Code passes over this part of a component that a user installed. A member is then sent to the question window, is refused there, and loses a turn. When another Stop hook also blocks the same turn, the one that finishes last decides for both.
 - The levels of thinking need Claude Code 2.1.299 or newer, and they do not work on an account of an organization, for the same reason. A chat then keeps the level that Claude Code gave it.
+- No tool changes the model of a chat. When a brief names another model, the member gives the work to an agent on that model.
 - In every chat with a role, also the one of Team Lead, the level of thinking that you pick by hand, such as with `/effort`, has no effect. Tell the chat which level you want.
 - A new level starts with a new turn. A member that changes it ends its turn, and the next one starts by itself.
 - Claude Code cancels a hook of this component after 20 seconds, which happens on a loaded computer. A member that lost its role that way, and also the hook of its next message, can still answer in words without it. Its tool calls are refused until it has read the role, except a call whose own hook is cancelled as well.
