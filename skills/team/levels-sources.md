@@ -30,12 +30,14 @@ Read for the models. All are on Opus 5.6 and Sonnet 5.6 unless it says otherwise
 ## The model of each row
 The rule of the user, 2027-01-02: the cheapest model for which a source shows that the result of this work is as good, and Opus everywhere else. A page that only says what a model is meant for does not show that.
 
+Only the current version of each model is compared. The call of an agent takes `sonnet`, which is Sonnet 5.6 from Claude Code 2.1.354 on (S13). S15 names a cheaper one, Sonnet 5.5, that passed the same tests: $0.91 for its 12 runs, and $1.12 on Sonnet 5.6.
+
 | Row | Model | For | Against, or missing |
 |---|---|---|---|
 | Known step | Sonnet 5.6 | S15: a rename across 5 files passed 3 of 3 on both, and the four tasks together cost about half | One step of this kind, and only at medium. The state of a task and a sync: judgement |
-| New code or a script | Sonnet 5.6 | S16: writing the change 85.5%, Opus 77.5%. S15: a script passed 3 of 3 on both. S20: a small tool worked in every run on both, for less than half the cost | S17: 676 bugs in a million lines, Opus 443. S21, new code at medium: 48%, Opus 53% |
-| Document or summary | Opus 5.6 | S19: Opus preferred in 32 of 36 blind votes | The judges were two models. S20: an email and questions on a long report came out equal, in 2 runs |
-| Change something in use | Opus 5.6 | S16: finding why something fails 94.5%, Sonnet almost 20 points lower. S21, work in a terminal at high: 68%, Sonnet 57% | S15: a small bug fix and a small refactoring were equal |
+| New code or a script | Sonnet 5.6 | S16: writing the change 85.5%, Opus 77.5%, but in services that run, and not in new code. S15: a script passed 3 of 3 on both. S20: a small tool worked in both runs on both, and all five jobs together cost less than half | S14, FrontierCode at medium: 47%, Opus 56%. S17: 676 bugs in a million lines, Opus 443. S21, new code at medium: 48%, Opus 53% |
+| Document or summary | Opus 5.6 | S19: Opus preferred in 32 of 36 blind votes | The judges were two models. S20, 2 runs: an email and questions on a 48-page report came out equal. It recommends Sonnet for summaries, and had the report summarized too, but did not score the summary. That shows no equal result, so Opus stays |
+| Change something in use | Opus 5.6 | S16: finding why something fails 94.5%, Sonnet almost 20 points lower. S21, work in a terminal at high: 68%, Sonnet 57% | S16: writing the change in the same services 77.5%, Sonnet 85.5%. S15: a small bug fix and a small refactoring were equal |
 | Check a result | Opus 5.6 | S18 at high: 75.5% of known faults, Sonnet 70.3%, and 85.1% of critical ones, Sonnet 77.3%. S5, older models: F1 0.85 and 0.76. Reading as the reader: our own small trial of 2027-01-02, 2 texts, for each 2 readers on Sonnet at medium and 1 on Opus at high. Of the 4 lines that Opus found hard to understand, both Sonnet readers found 2, and neither named the real problem of the other 2 | For contradictions in texts: nothing. Our trial is weak: few texts, and model and level changed together |
 | Facts and trials | Opus 5.6 | S5, older models: 2.4 points higher on the 44 research tasks that every model answered | S5: no measurable lead on all 50 |
 | Decide what others build on | Opus 5.6 | S12: a larger model for architecture. S15 advises Opus when it is open what to build | No measurement |

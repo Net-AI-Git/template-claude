@@ -8,7 +8,7 @@ Team Lead names the level and the model of the row in every brief, and does not 
 | Work | Level | Model | Why | How sure is the model |
 |---|---|---|---|---|
 | One known step whose result shows at once: the state of a task, a sync, a rename | medium | Sonnet 5.6 | There is nothing to find out, and a mistake is seen immediately | Weak: one small test, of a rename |
-| Write new code or a script from a clear brief, without touching what is in use | medium | Sonnet 5.6 | The brief already holds the decisions | Weak to medium: two tests |
+| Write new code or a script from a clear brief, without touching what is in use | medium | Sonnet 5.6 | The brief already holds the decisions | Weak: the tests disagree |
 | Write a document or a summary from a clear brief | medium | Opus 5.6 | The brief already holds the decisions, and how it reads still counts | Weak to medium: one test of documents. Summaries: judgement |
 | Change, fix, install or delete something that is in use | high | Opus 5.6 | What already works has cases that nobody wrote down | Medium. Install and delete: judgement |
 | Check a result, look for contradictions, or read a text as its reader and say what is not clear | high | Opus 5.6 | A fault that is missed here reaches the user | Medium for code. Contradictions: judgement. Reading: weak |
@@ -50,6 +50,6 @@ For an agent, and for one step to the next model. The order is Haiku, Sonnet, Op
 
 | Model | Level |
 |---|---|
-| Opus 5.6 | low for one known step, medium for something new from a clear brief |
+| Opus 5.6 | low for one known step, medium for something new from a clear brief, and the level of the row for the rest |
 | Sonnet 5.6 | The level of the row of the work |
 | Haiku 5.5 | medium for a short and clear job. high for a check against a text, a longer job, or facts from sources. For more than high, take Sonnet 5.6 |
